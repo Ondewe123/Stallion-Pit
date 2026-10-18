@@ -8,6 +8,7 @@ import { supabase } from '../lib/supabase'
 import { num, rolling, economyTotals, economyByYear } from '../lib/calc/consumption'
 import { fuelUsedTotals, fuelPeriods } from '../lib/calc/fuelUsage'
 import { useChartTheme } from '../lib/chartTheme'
+import { localMonthsAgo } from '../lib/dates'
 
 const RANGES = [{ k: '3', mo: 3 }, { k: '6', mo: 6 }, { k: '12', mo: 12 }, { k: 'All', mo: null }]
 const round2 = (n) => Math.round(n * 100) / 100
@@ -148,7 +149,7 @@ export default function Analysis() {
 
   // ---- range-filtered chart series ----
   const cutoff = range.mo
-    ? (() => { const d = new Date(); d.setMonth(d.getMonth() - range.mo); return d.toISOString().split('T')[0] })()
+    ? localMonthsAgo(range.mo)
     : '0000-01-01'
   const inRange = (d) => d && d >= cutoff
   const consumption = rolling(f, 3, (dist, vol) => vol > 0 ? round2(vol / dist * 100) : null).filter(p => inRange(p.date))

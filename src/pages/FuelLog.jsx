@@ -7,12 +7,12 @@ import { supabase } from '../lib/supabase'
 import { correctedConsumption, rolling, num, withDerived, GAP_HINT_DAYS } from '../lib/calc/consumption'
 import { cleanFuelLog } from '../lib/fuelForm'
 import { useChartTheme } from '../lib/chartTheme'
+import { localMonthsAgo, localToday } from '../lib/dates'
 
 const TREND_RANGES = [{ k: '3', mo: 3 }, { k: '6', mo: 6 }, { k: '12', mo: 12 }, { k: 'All', mo: null }]
 const round2 = (n) => Math.round(n * 100) / 100
 
 const EMPTY_FORM = {
-  logged_at: new Date().toISOString().split('T')[0],
   odometer_km: '',
   volume_litres: '',
   total_cost_kes: '',
@@ -92,7 +92,7 @@ function ConsumptionTrend({ logs }) {
   const chart = useChartTheme()
   const asc = [...logs].sort((a, b) => num(a.odometer_km) - num(b.odometer_km))
   const cutoff = range.mo
-    ? (() => { const d = new Date(); d.setMonth(d.getMonth() - range.mo); return d.toISOString().split('T')[0] })()
+    ? localMonthsAgo(range.mo)
     : '0000-01-01'
   const series = rolling(asc, 3, (dist, vol) => (vol > 0 ? round2((vol / dist) * 100) : null))
     .filter(p => p.date && p.date >= cutoff)
@@ -134,7 +134,7 @@ function ConsumptionTrend({ logs }) {
 
 function FuelForm({ initial = EMPTY_FORM, onSave, onCancel, saving, lastOdometer }) {
   const [form, setForm] = useState(() => {
-    const base = { ...EMPTY_FORM, ...initial }
+    const base = { ...EMPTY_FORM, logged_at: localToday(), ...initial }
     // If editing a record that doesn't have price_per_litre_kes, but has total_cost_kes and volume_litres,
     // pre-calculate it for initial display.
     if (!base.price_per_litre_kes && base.volume_litres && base.total_cost_kes) {
@@ -349,6 +349,7 @@ export default function FuelLog() {
   const [selected, setSelected] = useState(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState(null)
+  const [listError, setListError] = useState(null) // list-view actions (delete / mark done)
   const [deleteConfirm, setDeleteConfirm] = useState(null)
 
   const fetchLogs = useCallback(async () => {
@@ -383,8 +384,10 @@ export default function FuelLog() {
   }
 
   const handleDelete = async (id) => {
-    await supabase.from('fuel_logs').delete().eq('id', id)
+    setListError(null)
+    const { error: e } = await supabase.from('fuel_logs').delete().eq('id', id)
     setDeleteConfirm(null)
+    if (e) setListError('Could not delete fill-up: ' + e.message)
     await fetchLogs()
   }
 
@@ -444,6 +447,7 @@ export default function FuelLog() {
           + Log Fill-up
         </button>
       </div>
+      {listError && <div className="form-error">{listError}</div>}
 
       {/* Consumption summary */}
       {logs.length >= 2 && <ConsumptionBadge logs={logs} />}

@@ -5,6 +5,7 @@ import { supabase } from '../lib/supabase'
 import { fetchAllRows } from '../lib/supabase/fetchAllRows'
 import { filterByVehicleOptions } from '../lib/ipc/optionCodes'
 import { formatGbp, formatKes, linkPriceSnapshots, priceSnapshotKey } from '../lib/priceOptions/snapshots'
+import { localToday } from '../lib/dates'
 import {
   addSelectedIpcPart,
   collapseSupersededIpcParts,
@@ -30,7 +31,6 @@ const SAFETY_BADGE = { 'Unsafe to drive': 'badge-red', 'Affects safety': 'badge-
 const SAFETY_CRITICAL = ['Affects safety', 'Unsafe to drive']
 
 const EMPTY_FORM = {
-  reported_at: new Date().toISOString().split('T')[0],
   title: '',
   description: '',
   severity: 'Medium',
@@ -152,7 +152,7 @@ function SnagForm({
   onRefreshPrices,
   priceLoadingKey = '',
 }) {
-  const [form, setForm] = useState({ ...EMPTY_FORM, ...initial, conditions: initial.conditions || [] })
+  const [form, setForm] = useState({ ...EMPTY_FORM, reported_at: localToday(), ...initial, conditions: initial.conditions || [] })
   const [selectedIpcParts, setSelectedIpcParts] = useState(initial.ipcParts || [])
   const [priceInputs, setPriceInputs] = useState({})
   const [ipcQuery, setIpcQuery] = useState('')
@@ -567,6 +567,7 @@ export default function Snags() {
   const [selected, setSelected] = useState(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState(null)
+  const [listError, setListError] = useState(null) // list-view actions (delete / mark done)
   const [deleteConfirm, setDeleteConfirm] = useState(null)
   const [ipcParts, setIpcParts] = useState([])
   const [ipcLoading, setIpcLoading] = useState(false)
@@ -676,16 +677,20 @@ export default function Snags() {
   }
 
   const handleDelete = async (id) => {
-    await supabase.from('snags').delete().eq('id', id)
+    setListError(null)
+    const { error: e } = await supabase.from('snags').delete().eq('id', id)
     setDeleteConfirm(null)
+    if (e) setListError('Could not delete snag: ' + e.message)
     await fetchLogs()
   }
 
   const handleMarkFixed = async (snag) => {
-    const today = new Date().toISOString().split('T')[0]
-    await supabase.from('snags')
+    const today = localToday()
+    setListError(null)
+    const { error: e } = await supabase.from('snags')
       .update({ status: 'Resolved', resolved_at: snag.resolved_at || today })
       .eq('id', snag.id)
+    if (e) setListError('Could not mark snag fixed: ' + e.message)
     await fetchLogs()
   }
 
@@ -789,6 +794,7 @@ export default function Snags() {
           + Log Snag
         </button>
       </div>
+      {listError && <div className="form-error">{listError}</div>}
 
       {logs.length > 0 && (
         <div className="fuel-stats-grid">

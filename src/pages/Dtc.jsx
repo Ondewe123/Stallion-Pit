@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useVehicle } from '../contexts/VehicleContext'
 import { supabase } from '../lib/supabase'
+import { localToday } from '../lib/dates'
 
 const STATES = ['Pending', 'Stored', 'Permanent']
 const STATE_BADGE = { Pending: 'badge-gold', Stored: 'badge-amber', Permanent: 'badge-red' }
@@ -11,13 +12,12 @@ const lifecycle = (d) => (d.returned ? 'Returned' : d.cleared ? 'Cleared' : 'Act
 const LIFE_BADGE = { Returned: 'badge-red', Cleared: 'badge-green', Active: 'badge-amber' }
 
 const EMPTY_FORM = {
-  logged_at: new Date().toISOString().split('T')[0],
   code: '', description: '', module: '', scanner: '', code_state: 'Stored',
   odometer_km: '', freeze_frame: '', notes: '', snag_id: '', work_order_id: '',
 }
 
 function DtcForm({ initial = EMPTY_FORM, onSave, onCancel, saving, snags, workOrders, lastOdometer }) {
-  const [form, setForm] = useState({ ...EMPTY_FORM, ...initial })
+  const [form, setForm] = useState({ ...EMPTY_FORM, logged_at: localToday(), ...initial })
   const set = (f, v) => setForm(p => ({ ...p, [f]: v }))
   return (
     <form onSubmit={e => { e.preventDefault(); onSave(form) }}>
@@ -77,6 +77,7 @@ export default function Dtc() {
   const [selected, setSelected] = useState(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState(null)
+  const [listError, setListError] = useState(null) // list-view actions (delete / mark done)
   const [filter, setFilter] = useState('Active')
   const [deleteConfirm, setDeleteConfirm] = useState(null)
 
@@ -116,11 +117,27 @@ export default function Dtc() {
     if (e) { setError(e.message); setSaving(false); return }
     await fetchData(); setSaving(false); setView('list')
   }
-  const handleDelete = async (id) => { await supabase.from('dtc_codes').delete().eq('id', id); setDeleteConfirm(null); await fetchData() }
+  const handleDelete = async (id) => {
+    setListError(null)
+    const { error: e } = await supabase.from('dtc_codes').delete().eq('id', id)
+    setDeleteConfirm(null)
+    if (e) setListError('Could not delete code: ' + e.message)
+    await fetchData()
+  }
 
-  const today = () => new Date().toISOString().split('T')[0]
-  const markCleared = async (d) => { await supabase.from('dtc_codes').update({ cleared: true, cleared_at: d.cleared_at || today() }).eq('id', d.id); await fetchData() }
-  const markReturned = async (d) => { await supabase.from('dtc_codes').update({ returned: true, returned_at: today(), returned_odometer: currentOdo || null }).eq('id', d.id); await fetchData() }
+  const today = localToday
+  const markCleared = async (d) => {
+    setListError(null)
+    const { error: e } = await supabase.from('dtc_codes').update({ cleared: true, cleared_at: d.cleared_at || today() }).eq('id', d.id)
+    if (e) setListError('Could not mark cleared: ' + e.message)
+    await fetchData()
+  }
+  const markReturned = async (d) => {
+    setListError(null)
+    const { error: e } = await supabase.from('dtc_codes').update({ returned: true, returned_at: today(), returned_odometer: currentOdo || null }).eq('id', d.id)
+    if (e) setListError('Could not mark returned: ' + e.message)
+    await fetchData()
+  }
 
   const activeCount = codes.filter(d => lifecycle(d) === 'Active').length
   const returnedCount = codes.filter(d => d.returned).length
@@ -151,6 +168,7 @@ export default function Dtc() {
         <div><h2>DTC Log</h2><p className="page-sub">{activeVehicle.name} · diagnostic trouble codes</p></div>
         <button className="btn-primary" style={{ width: 'auto', padding: '10px 24px' }} onClick={() => setView('add')}>+ Log Code</button>
       </div>
+      {listError && <div className="form-error">{listError}</div>}
 
       {codes.length > 0 && (
         <div className="fuel-stats-grid">

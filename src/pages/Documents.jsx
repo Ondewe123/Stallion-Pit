@@ -85,9 +85,12 @@ export default function Documents() {
 
   const handleDelete = async (doc) => {
     setError(null)
+    // delete the row first: if the file removal then fails we only leave an invisible orphan
+    // file, never a document entry pointing at a file that is gone
+    const { error: e } = await supabase.from('documents').delete().eq('id', doc.id)
+    if (e) { setError('Could not delete document: ' + e.message); return }
     const rm = await supabase.storage.from(BUCKET).remove([doc.file_path])
-    if (rm.error) { setError('Could not delete file: ' + rm.error.message); return }
-    await supabase.from('documents').delete().eq('id', doc.id)
+    if (rm.error) setError('Document removed, but its file could not be deleted from storage: ' + rm.error.message)
     setDeleteConfirm(null); await fetchData()
   }
 

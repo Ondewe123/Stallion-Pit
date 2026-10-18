@@ -2,20 +2,27 @@ import { useState, useEffect, useCallback } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useVehicle } from '../contexts/VehicleContext'
 import { supabase } from '../lib/supabase'
-import { buildClosePlan } from '../lib/calc/workorders'
+import { buildClosePlan, matchExistingPart } from '../lib/calc/workorders'
 import { toWorkOrderPartRows } from '../lib/ipc/snagParts'
+import { localToday } from '../lib/dates'
 
 const STATUS_BADGE = { Open: 'badge-amber', 'In Progress': 'badge-gold', Closed: 'badge-green', Cancelled: 'badge' }
 const STATUSES = ['Open', 'In Progress', 'Closed', 'Cancelled']
-const today = () => new Date().toISOString().split('T')[0]
+const today = localToday
 const kes = (n) => (n == null ? '—' : Number(n).toLocaleString())
 
 const EMPTY_WO = {
-  title: '', status: 'Open', opened_at: today(), target_date: '', completed_at: '',
+  title: '', status: 'Open', target_date: '', completed_at: '',
   odometer_km: '', category: '', workshop: '', labour_hours: '', labour_cost_kes: '',
   completion_notes: '', test_drive_result: '', dtc_notes: '', closed_by: '',
 }
 const EMPTY_PART = { part_name: '', part_number: '', brand: '', status: 'Planned', quantity: 1, unit_cost_kes: '' }
+
+// the columns the header form edits — form state also carries the nested work_order_parts /
+// schedule arrays and status/service_log_id from when it was opened, which must never be written
+const HEADER_FIELDS = ['title', 'opened_at', 'target_date', 'odometer_km', 'category', 'workshop', 'labour_hours',
+  'labour_cost_kes', 'completion_notes', 'test_drive_result', 'dtc_notes', 'closed_by']
+const headerPayload = (form) => Object.fromEntries(HEADER_FIELDS.filter(k => k in form).map(k => [k, form[k]]))
 
 const clean = (form) => {
   const out = { ...form }
@@ -25,7 +32,7 @@ const clean = (form) => {
 
 // ── Header form (create + edit the work_orders row) ──
 function HeaderForm({ initial, onSave, saving }) {
-  const [form, setForm] = useState({ ...EMPTY_WO, ...initial })
+  const [form, setForm] = useState({ ...EMPTY_WO, opened_at: localToday(), ...initial })
   const set = (f, v) => setForm(p => ({ ...p, [f]: v }))
   return (
     <form onSubmit={e => { e.preventDefault(); onSave(form) }} className="card" style={{ marginBottom: 16 }}>
@@ -97,51 +104,74 @@ export default function WorkOrders() {
   useEffect(() => { fetchList() }, [fetchList])
 
   // load full editor data for a WO id
+  // returns false (and keeps whatever is on screen) if the reload fails
   const openEditor = useCallback(async (woId) => {
     setError(null); setCloseConfirm(false); setPartForm(null)
-    const [{ data: woRow }, { data: sch }, { data: sn }] = await Promise.all([
+    const [{ data: woRow, error: eWo }, { data: sch, error: eSch }, { data: sn, error: eSn }] = await Promise.all([
       supabase.from('work_orders').select('*, work_order_parts(*), work_order_schedule_items(maintenance_schedule_id)').eq('id', woId).single(),
       supabase.from('maintenance_schedules').select('id, item, distance_interval_km, time_interval_months, last_done_odometer, last_done_date').eq('vehicle_id', activeVehicle.id).order('item'),
       supabase.from('snags').select('id, title, status, work_order_id').eq('vehicle_id', activeVehicle.id).order('reported_at', { ascending: false }),
     ])
+    const loadError = eWo || eSch || eSn
+    if (loadError || !woRow) {
+      setError('Could not load the work order: ' + (loadError?.message || 'not found') + ' — check your connection and reopen it.')
+      return false
+    }
     setWo(woRow); setSchedules(sch || [])
     setSnags((sn || []).filter(s => s.work_order_id === woId || ['Open', 'In Progress'].includes(s.status)))
     setView('editor')
+    return true
   }, [activeVehicle])
 
   // ── create / update header ──
   const saveHeader = async (form) => {
     setSaving(true); setError(null)
     if (wo?.id) {
-      const { error: e } = await supabase.from('work_orders').update(clean(form)).eq('id', wo.id)
+      const { error: e } = await supabase.from('work_orders').update(clean(headerPayload(form))).eq('id', wo.id)
       if (e) { setError(e.message); setSaving(false); return }
       setSaving(false); await openEditor(wo.id)
     } else {
-      const { data, error: e } = await supabase.from('work_orders').insert([{ ...clean(form), vehicle_id: activeVehicle.id }]).select('id').single()
+      const { data, error: e } = await supabase.from('work_orders').insert([{ ...clean(headerPayload(form)), status: 'Open', vehicle_id: activeVehicle.id }]).select('id').single()
       if (e) { setError(e.message); setSaving(false); return }
-      if (pendingSnag) { await supabase.from('snags').update({ work_order_id: data.id }).eq('id', pendingSnag); setPendingSnag(null) }
+      // the WO now exists: run both follow-ups, then clear the pending snag state either way so
+      // it can't leak into the next "+ New Job"
+      const problems = []
+      if (pendingSnag) {
+        const { error: snagError } = await supabase.from('snags').update({ work_order_id: data.id }).eq('id', pendingSnag)
+        if (snagError) problems.push('linking the snag failed (' + snagError.message + ') — link it below')
+      }
       const ipcRows = toWorkOrderPartRows(pendingSnagIpcParts, data.id)
       if (ipcRows.length > 0) {
         const { error: partError } = await supabase.from('work_order_parts').insert(ipcRows)
-        if (partError) { setError('IPC parts: ' + partError.message); setSaving(false); return }
-        setPendingSnagIpcParts([])
+        if (partError) problems.push('adding the snag\'s IPC parts failed (' + partError.message + ') — add them with + Part')
       }
-      setSaving(false); await openEditor(data.id)
+      clearPendingSnag()
+      setSaving(false)
+      if (problems.length) await reopenWithError(data.id, 'Work order saved, but ' + problems.join('; and '))
+      else await openEditor(data.id)
     }
+  }
+
+  const clearPendingSnag = () => { setPendingSnag(null); setPendingSnagTitle(''); setPendingSnagIpcParts([]) }
+
+  // openEditor clears the error banner, so reload first and then show the message
+  const reopenWithError = async (woId, message) => {
+    const reloaded = await openEditor(woId)
+    setError(reloaded ? message : message + ' (The page could not reload either — check your connection.)')
   }
 
   const linkedScheduleIds = new Set((wo?.work_order_schedule_items || []).map(l => l.maintenance_schedule_id))
   const toggleSchedule = async (sid) => {
-    if (linkedScheduleIds.has(sid)) {
-      await supabase.from('work_order_schedule_items').delete().eq('work_order_id', wo.id).eq('maintenance_schedule_id', sid)
-    } else {
-      await supabase.from('work_order_schedule_items').insert([{ work_order_id: wo.id, maintenance_schedule_id: sid }])
-    }
+    const { error: e } = linkedScheduleIds.has(sid)
+      ? await supabase.from('work_order_schedule_items').delete().eq('work_order_id', wo.id).eq('maintenance_schedule_id', sid)
+      : await supabase.from('work_order_schedule_items').insert([{ work_order_id: wo.id, maintenance_schedule_id: sid }])
+    if (e) return reopenWithError(wo.id, 'Could not update schedule link: ' + e.message)
     await openEditor(wo.id)
   }
   const toggleSnag = async (snag) => {
     const linked = snag.work_order_id === wo.id
-    await supabase.from('snags').update({ work_order_id: linked ? null : wo.id }).eq('id', snag.id)
+    const { error: e } = await supabase.from('snags').update({ work_order_id: linked ? null : wo.id }).eq('id', snag.id)
+    if (e) return reopenWithError(wo.id, 'Could not update snag link: ' + e.message)
     await openEditor(wo.id)
   }
 
@@ -155,35 +185,91 @@ export default function WorkOrders() {
     if (res.error) { setError(res.error.message); setSaving(false); return }
     setSaving(false); setPartForm(null); await openEditor(wo.id)
   }
-  const deletePart = async (id) => { await supabase.from('work_order_parts').delete().eq('id', id); await openEditor(wo.id) }
+  const deletePart = async (id) => {
+    const { error: e } = await supabase.from('work_order_parts').delete().eq('id', id)
+    if (e) return reopenWithError(wo.id, 'Could not delete part: ' + e.message)
+    await openEditor(wo.id)
+  }
 
-  const setStatus = async (status) => { await supabase.from('work_orders').update({ status }).eq('id', wo.id); await openEditor(wo.id) }
+  const setStatus = async (status) => {
+    const { error: e } = await supabase.from('work_orders').update({ status }).eq('id', wo.id)
+    if (e) return reopenWithError(wo.id, 'Could not change status: ' + e.message)
+    await openEditor(wo.id)
+  }
 
   // ── the close action: execute buildClosePlan ──
   const linkedSchedules = () => schedules.filter(s => linkedScheduleIds.has(s.id))
   const linkedSnags = () => snags.filter(s => s.work_order_id === wo.id)
+  // Every write is checked. On failure we stop, reload and show which step failed; closing again
+  // is safe — the service log is found and updated (not re-inserted), fitted parts already copied
+  // are skipped or re-linked, and the schedule/snag/WO patches just set the same values again.
   const executeClose = async () => {
     setSaving(true); setError(null)
-    let plan
-    try { plan = buildClosePlan(wo, wo.work_order_parts || [], linkedSchedules(), linkedSnags(), currentOdo, today()) }
-    catch (e) { setError(e.message); setSaving(false); return }
-    // 1. service log (labour only) → link both ways
-    const { data: sl, error: e1 } = await supabase.from('service_logs').insert([plan.serviceLog]).select('id').single()
-    if (e1) { setError('Service log: ' + e1.message); setSaving(false); return }
-    // 2. fitted parts → parts table; link parts_id back on the WO part
-    for (const pr of plan.partsRows) {
-      const { _woPartId, ...row } = pr
-      const { data: p, error: e2 } = await supabase.from('parts').insert([row]).select('id').single()
-      if (e2) { setError('Parts: ' + e2.message); setSaving(false); return }
-      await supabase.from('work_order_parts').update({ parts_id: p.id }).eq('id', _woPartId)
+    const fail = async (msg) => { setCloseConfirm(false); await reopenWithError(wo.id, 'Close stopped — ' + msg + '. Anything already saved is kept; press Close job again to finish.') }
+    try {
+      // a previous attempt may have written the service log but not linked it yet
+      let serviceLogId = wo.service_log_id || null
+      if (!serviceLogId) {
+        const { data: prior, error: e0 } = await supabase.from('service_logs').select('id').eq('work_order_id', wo.id).order('created_at', { ascending: true }).limit(1)
+        if (e0) return await fail('Checking for an earlier service log failed: ' + e0.message)
+        serviceLogId = prior?.[0]?.id || null
+      }
+      let plan
+      try { plan = buildClosePlan({ ...wo, service_log_id: serviceLogId }, wo.work_order_parts || [], linkedSchedules(), linkedSnags(), currentOdo, today()) }
+      catch (e) { return await fail(e.message) }
+
+      // 1. service log (labour only), linked to the WO straight away so a retry finds it;
+      //    on a retry it is updated so header fixes made in between are recorded
+      if (plan.serviceLogId) {
+        const { error: e1 } = await supabase.from('service_logs').update(plan.serviceLog).eq('id', plan.serviceLogId)
+        if (e1) return await fail('Service log: ' + e1.message)
+      } else {
+        const { data: sl, error: e1 } = await supabase.from('service_logs').insert([plan.serviceLog]).select('id').single()
+        if (e1) return await fail('Service log: ' + e1.message)
+        serviceLogId = sl.id
+      }
+      const { error: eLink } = await supabase.from('work_orders').update({ service_log_id: serviceLogId }).eq('id', wo.id)
+      if (eLink) return await fail('Linking the service log: ' + eLink.message)
+      // 2. fitted parts → parts table; link parts_id back on the WO part. A part copied on an
+      //    earlier attempt whose link-back failed is re-linked instead of copied again.
+      let existingParts = []
+      if (plan.partsRows.length > 0) {
+        const { data: ex, error: eEx } = await supabase.from('parts').select('id, work_order_id, part_name, part_number, quantity').eq('work_order_id', wo.id)
+        if (eEx) return await fail('Checking for parts copied earlier: ' + eEx.message)
+        existingParts = ex || []
+      }
+      const claimed = new Set((wo.work_order_parts || []).map(p => p.parts_id).filter(Boolean))
+      for (const pr of plan.partsRows) {
+        const { _woPartId, ...row } = pr
+        let partId = matchExistingPart(row, existingParts, claimed)
+        if (!partId) {
+          const { data: p, error: e2 } = await supabase.from('parts').insert([row]).select('id').single()
+          if (e2) return await fail('Parts (' + row.part_name + '): ' + e2.message)
+          partId = p.id
+        }
+        claimed.add(partId)
+        const { error: e2b } = await supabase.from('work_order_parts').update({ parts_id: partId }).eq('id', _woPartId)
+        if (e2b) return await fail('Linking part ' + row.part_name + ': ' + e2b.message)
+      }
+      // 3. schedule completions
+      for (const su of plan.scheduleUpdates) {
+        const { error: e3 } = await supabase.from('maintenance_schedules').update(su.patch).eq('id', su.id)
+        if (e3) return await fail('Schedule item: ' + e3.message)
+      }
+      // 4. snag resolutions
+      for (const nu of plan.snagUpdates) {
+        const { error: e4 } = await supabase.from('snags').update(nu.patch).eq('id', nu.id)
+        if (e4) return await fail('Snag: ' + e4.message)
+      }
+      // 5. WO closed — last, so a mid-way failure leaves it open and re-runnable
+      const { error: e5 } = await supabase.from('work_orders').update({ ...plan.woUpdate.patch, service_log_id: serviceLogId }).eq('id', wo.id)
+      if (e5) return await fail('Closing the work order: ' + e5.message)
+      setCloseConfirm(false); await openEditor(wo.id)
+    } catch (e) {
+      await fail('Unexpected error: ' + (e?.message || e))
+    } finally {
+      setSaving(false)
     }
-    // 3. schedule completions
-    for (const su of plan.scheduleUpdates) await supabase.from('maintenance_schedules').update(su.patch).eq('id', su.id)
-    // 4. snag resolutions
-    for (const nu of plan.snagUpdates) await supabase.from('snags').update(nu.patch).eq('id', nu.id)
-    // 5. WO closed (+ service_log link) — last, so a mid-way failure leaves it re-runnable
-    await supabase.from('work_orders').update({ ...plan.woUpdate.patch, service_log_id: sl.id }).eq('id', wo.id)
-    setSaving(false); setCloseConfirm(false); await openEditor(wo.id)
   }
 
   // entry point from Snags: ?create + state.snag
@@ -326,7 +412,7 @@ export default function WorkOrders() {
     <div className="page">
       <div className="page-header" style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between' }}>
         <div><h2>Work Orders</h2><p className="page-sub">{activeVehicle?.name} · job cards for repairs &amp; services</p></div>
-        <button className="btn-primary" style={{ width: 'auto', padding: '10px 24px' }} onClick={() => { setWo(null); setView('editor') }}>+ New Job</button>
+        <button className="btn-primary" style={{ width: 'auto', padding: '10px 24px' }} onClick={() => { clearPendingSnag(); setWo(null); setView('editor') }}>+ New Job</button>
       </div>
 
       <div className="row-actions" style={{ marginBottom: 16, flexWrap: 'wrap' }}>

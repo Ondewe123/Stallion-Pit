@@ -4,8 +4,9 @@ import { supabase } from '../lib/supabase'
 import { vehicleRenewals, worstRenewalStatus } from '../lib/calc/renewals'
 import { buildOptionCodeCandidates } from '../lib/ipc/optionCodes'
 import { fetchAllRows } from '../lib/supabase/fetchAllRows'
+import { localToday } from '../lib/dates'
 
-const today = () => new Date().toISOString().split('T')[0]
+const today = localToday
 const RENEWAL_BADGE = { overdue: 'badge-red', soon: 'badge-amber', ok: 'badge-green' }
 
 const EMPTY_FORM = {
@@ -359,6 +360,7 @@ export default function Fleet() {
   const [optionCodesLoading, setOptionCodesLoading] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState(null)
+  const [listError, setListError] = useState(null) // list-view actions (delete / mark done)
 
   const clean = (form) => Object.fromEntries(
     Object.entries(form).map(([k, v]) => {
@@ -409,7 +411,9 @@ export default function Fleet() {
 
   const handleArchive = async (vehicle) => {
     if (!confirm(`Archive ${vehicle.name}? It will be hidden but data preserved.`)) return
-    await supabase.from('vehicles').update({ is_active: false }).eq('id', vehicle.id)
+    setListError(null)
+    const { error: e } = await supabase.from('vehicles').update({ is_active: false }).eq('id', vehicle.id)
+    if (e) { setListError('Could not archive ' + vehicle.name + ': ' + e.message); return }
     await refreshVehicles(); setView('list')
   }
 
@@ -449,6 +453,7 @@ export default function Fleet() {
 
   if (view === 'detail' && selected) return (
     <div className="page">
+      {listError && <div className="form-error">{listError}</div>}
       <VehicleDetail
         vehicle={selected}
         onEdit={() => {
@@ -471,6 +476,7 @@ export default function Fleet() {
           + Add Vehicle
         </button>
       </div>
+      {listError && <div className="form-error">{listError}</div>}
       {renewalsDue > 0 && (
         <div className="card" style={{ marginBottom: 16, borderColor: 'var(--danger-strong)' }}>
           <div className="card-label">⏰ Renewals</div>

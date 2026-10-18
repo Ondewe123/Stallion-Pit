@@ -5,6 +5,7 @@ import { filterParts, groupOptions } from '../lib/ipc/search'
 import { filterByVehicleOptions } from '../lib/ipc/optionCodes'
 import { isCurrentVehicleRequest, scopeVehicleLoad } from '../lib/ipc/vehicleScope'
 import { fetchAllRows } from '../lib/supabase/fetchAllRows'
+import { localToday } from '../lib/dates'
 
 const copyText = async (text) => {
   try { await navigator.clipboard.writeText(text) } catch { /* non-fatal */ }
@@ -19,7 +20,7 @@ export function buildSnagIpcPartLink(part, snagId) {
   }
 }
 
-const today = () => new Date().toISOString().split('T')[0]
+const today = localToday
 
 export function buildSnagFromIpcPart(part, vehicleId, reportedAt = today()) {
   if (!part?.part_number || !vehicleId) return null

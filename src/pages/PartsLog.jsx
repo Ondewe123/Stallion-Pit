@@ -3,6 +3,7 @@ import { useVehicle } from '../contexts/VehicleContext'
 import { supabase } from '../lib/supabase'
 import { computeWarrantyUntil, warrantyStatus } from '../lib/calc/parts'
 import { estimateLandedKes } from '../lib/priceEstimate'
+import { localToday } from '../lib/dates'
 
 const CATEGORIES = [
   'Engine', 'Brakes', 'Suspension', 'Filters', 'Electrical',
@@ -11,10 +12,9 @@ const CATEGORIES = [
 const STATUSES = ['Wanted', 'In Stock', 'Purchased', 'Fitted', 'Returned']
 const AVAILABLE = ['In Stock', 'Purchased']     // counts as on-hand / available — Wanted excluded on purpose
 const FILTERS = ['All', 'Wanted', 'In stock', 'Fitted', 'Returned']
-const today = () => new Date().toISOString().split('T')[0]
+const today = localToday
 
 const EMPTY_FORM = {
-  purchased_at: new Date().toISOString().split('T')[0],
   part_name: '',
   part_number: '',
   supplier_url: '',
@@ -46,7 +46,7 @@ const WARRANTY_BADGE = { active: 'badge-green', expired: 'badge' }
 const WARRANTY_LABEL = { active: 'Under warranty', expired: 'Warranty expired' }
 
 function PartForm({ initial = EMPTY_FORM, onSave, onCancel, saving, lastOdometer }) {
-  const [form, setForm] = useState({ ...EMPTY_FORM, ...initial })
+  const [form, setForm] = useState({ ...EMPTY_FORM, purchased_at: localToday(), ...initial })
   const set = (field, value) => setForm(f => ({ ...f, [field]: value }))
   const [showInv, setShowInv] = useState(() =>
     !!(initial.oem_number || initial.equivalent_numbers || initial.location ||
@@ -256,6 +256,7 @@ export default function PartsLog() {
   const [selected, setSelected] = useState(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState(null)
+  const [listError, setListError] = useState(null) // list-view actions (delete / mark done)
   const [deleteConfirm, setDeleteConfirm] = useState(null)
   const [filter, setFilter] = useState('All')
   const [photoThumbs, setPhotoThumbs] = useState({})   // part_id -> signed url
@@ -331,8 +332,10 @@ export default function PartsLog() {
   }
 
   const handleDelete = async (id) => {
-    await supabase.from('parts').delete().eq('id', id)
+    setListError(null)
+    const { error: e } = await supabase.from('parts').delete().eq('id', id)
     setDeleteConfirm(null)
+    if (e) setListError('Could not delete part: ' + e.message)
     await fetchLogs()
   }
 
@@ -395,6 +398,7 @@ export default function PartsLog() {
           + Log Part
         </button>
       </div>
+      {listError && <div className="form-error">{listError}</div>}
 
       {logs.length > 0 && (
         <div className="fuel-stats-grid">

@@ -25,6 +25,7 @@ export default function RoutePlanner() {
   const [saveName, setSaveName] = useState('')
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState(null)
+  const [listError, setListError] = useState(null) // saved-routes list actions
   const [deleteConfirm, setDeleteConfirm] = useState(null)
 
   const mapDivRef = useRef(null)
@@ -90,8 +91,10 @@ export default function RoutePlanner() {
   }
 
   const handleDeleteSaved = async (saved) => {
-    await supabase.from('saved_routes').delete().eq('id', saved.id)
+    setListError(null)
+    const { error: e } = await supabase.from('saved_routes').delete().eq('id', saved.id)
     setDeleteConfirm(null)
+    if (e) setListError('Could not delete saved route: ' + e.message)
     await fetchSavedRoutes()
   }
 
@@ -196,6 +199,7 @@ export default function RoutePlanner() {
       )}
 
       <h3 style={{ marginTop: 28, marginBottom: 12 }}>Saved Routes</h3>
+      {listError && <div className="form-error">{listError}</div>}
       {savedRoutes.length === 0 ? (
         <div className="placeholder-card"><span>🗺️</span><p>No saved routes yet — compute one above and save it.</p></div>
       ) : (

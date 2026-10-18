@@ -131,8 +131,11 @@ export default function Templates() {
     await fetchTemplates()
   }
   const deleteTemplate = async (id) => {
-    await supabase.from('maintenance_templates').delete().eq('id', id)
-    setDeleteConfirm(null); setSelectedTpl(null); setView('list')
+    setError(null)
+    const { error: e } = await supabase.from('maintenance_templates').delete().eq('id', id)
+    setDeleteConfirm(null)
+    if (e) { setError('Could not delete template: ' + e.message); return }
+    setSelectedTpl(null); setView('list')
     await fetchTemplates()
   }
 
@@ -148,8 +151,10 @@ export default function Templates() {
     await fetchTemplates()
   }
   const deleteItem = async (id) => {
-    await supabase.from('template_items').delete().eq('id', id)
+    setError(null)
+    const { error: e } = await supabase.from('template_items').delete().eq('id', id)
     setDeleteConfirm(null)
+    if (e) setError('Could not delete item: ' + e.message)
     await fetchTemplates()
   }
 

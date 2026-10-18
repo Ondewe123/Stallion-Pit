@@ -15,6 +15,11 @@ const RESOLVED_SNAG = new Set(['Resolved', "Won't Fix"])
 //  - currentOdo: vehicle's current odometer (fallback when wo.odometer_km is blank)
 //  - today: 'YYYY-MM-DD' used when wo.completed_at is blank
 // Throws if the WO is already Closed/Cancelled.
+//
+// Safe to re-run after a close that failed part-way: if wo.service_log_id is already set that
+// service log is reused (serviceLogId = its id; the page UPDATES it with serviceLog so header
+// edits made between attempts still land), and fitted parts whose work_order_parts row already
+// has a parts_id are not copied again (see also matchExistingPart).
 export function buildClosePlan(wo, woParts = [], scheduleItems = [], snags = [], currentOdo = null, today = null) {
   if (wo.status === 'Closed' || wo.status === 'Cancelled') {
     throw new Error(`Work order is already ${wo.status}`)
@@ -23,6 +28,7 @@ export function buildClosePlan(wo, woParts = [], scheduleItems = [], snags = [],
   const odo = wo.odometer_km ?? currentOdo ?? null
 
   // 1. labour-only service record (parts spend comes from the parts table → no double-count)
+  const serviceLogId = wo.service_log_id ?? null
   const serviceLog = {
     vehicle_id: wo.vehicle_id,
     serviced_at: completedAt,
@@ -37,7 +43,7 @@ export function buildClosePlan(wo, woParts = [], scheduleItems = [], snags = [],
 
   // 2. one parts row per FITTED line item (carries _woPartId so the page can link parts_id back)
   const partsRows = (woParts || [])
-    .filter(p => p.status === 'Fitted')
+    .filter(p => p.status === 'Fitted' && !p.parts_id)
     .map(p => ({
       vehicle_id: wo.vehicle_id,
       purchased_at: completedAt,
@@ -85,5 +91,19 @@ export function buildClosePlan(wo, woParts = [], scheduleItems = [], snags = [],
     patch: { status: 'Closed', completed_at: completedAt, closed_by: wo.closed_by ?? null },
   }
 
-  return { serviceLog, partsRows, scheduleUpdates, snagUpdates, woUpdate, completedAt }
+  return { serviceLog, serviceLogId, partsRows, scheduleUpdates, snagUpdates, woUpdate, completedAt }
+}
+
+// A fitted part can reach the parts table and then fail to be linked back (parts_id never set).
+// On a retry, find that orphan instead of inserting a second copy: same work order, same
+// name/number/quantity, and not already claimed by another work-order line.
+// Returns the matching parts.id or null.
+export function matchExistingPart(row, existingParts = [], claimedIds = new Set()) {
+  const hit = existingParts.find(ep =>
+    !claimedIds.has(ep.id) &&
+    ep.work_order_id === row.work_order_id &&
+    ep.part_name === row.part_name &&
+    (ep.part_number ?? null) === (row.part_number ?? null) &&
+    Number(ep.quantity ?? 1) === Number(row.quantity ?? 1))
+  return hit ? hit.id : null
 }

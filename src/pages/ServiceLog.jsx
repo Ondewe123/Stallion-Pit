@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useVehicle } from '../contexts/VehicleContext'
 import { supabase } from '../lib/supabase'
+import { localToday } from '../lib/dates'
 
 const CATEGORIES = [
   'Oil Change', 'Minor Service', 'Major Service', 'Brakes', 'Tyres',
@@ -8,7 +9,6 @@ const CATEGORIES = [
 ]
 
 const EMPTY_FORM = {
-  serviced_at: new Date().toISOString().split('T')[0],
   odometer_km: '',
   category: 'Oil Change',
   description: '',
@@ -21,7 +21,7 @@ const EMPTY_FORM = {
 }
 
 function ServiceForm({ initial = EMPTY_FORM, onSave, onCancel, saving, lastOdometer }) {
-  const [form, setForm] = useState({ ...EMPTY_FORM, ...initial })
+  const [form, setForm] = useState({ ...EMPTY_FORM, serviced_at: localToday(), ...initial })
   const set = (field, value) => setForm(f => ({ ...f, [field]: value }))
 
   const handleSubmit = (e) => { e.preventDefault(); onSave(form) }
@@ -115,6 +115,7 @@ export default function ServiceLog() {
   const [selected, setSelected] = useState(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState(null)
+  const [listError, setListError] = useState(null) // list-view actions (delete / mark done)
   const [deleteConfirm, setDeleteConfirm] = useState(null)
 
   const fetchLogs = useCallback(async () => {
@@ -155,8 +156,10 @@ export default function ServiceLog() {
   }
 
   const handleDelete = async (id) => {
-    await supabase.from('service_logs').delete().eq('id', id)
+    setListError(null)
+    const { error: e } = await supabase.from('service_logs').delete().eq('id', id)
     setDeleteConfirm(null)
+    if (e) setListError('Could not delete service: ' + e.message)
     await fetchLogs()
   }
 
@@ -211,6 +214,7 @@ export default function ServiceLog() {
           + Log Service
         </button>
       </div>
+      {listError && <div className="form-error">{listError}</div>}
 
       {logs.length > 0 && (
         <div className="fuel-stats-grid">
