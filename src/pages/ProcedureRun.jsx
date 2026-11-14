@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { getProcedureSteps, getRun, sendQueueEntry } from '../lib/procedures/api'
+import { getRun, sendQueueEntry } from '../lib/procedures/api'
 import { runProgress } from '../lib/procedures/progress'
 import { drainQueue, enqueue, isNewer, mergeServerAndQueue, readQueue, safeStorage } from '../lib/procedures/tickQueue'
 
@@ -8,7 +8,16 @@ const RETRY_MS = 30000
 const cacheKey = runId => `sp-proc-run:${runId}`
 const msg = e => e?.message || String(e)
 
-function StepCard({ row, detail, failedError, isCurrent, onSave, finished }) {
+function StepCard({ row, failedError, isCurrent, onSave, finished, busy }) {
+  const detail = {
+    caution: row.caution_snapshot,
+    torque_nm: row.torque_nm_snapshot,
+    torque_item: row.torque_item_snapshot,
+    measure_label: row.measure_label_snapshot,
+    branch_note: row.branch_note_snapshot,
+    source_detail: row.source_detail_snapshot,
+    verify: row.verify_snapshot,
+  }
   const [measured, setMeasured] = useState(row.measured_value || '')
   const [note, setNote] = useState(row.note || '')
   const done = Boolean(row.done_at) && !row.skipped
@@ -51,18 +60,18 @@ function StepCard({ row, detail, failedError, isCurrent, onSave, finished }) {
           </div>
           <div className="run-actions">
             {!done && !row.skipped && <>
-              <button className="run-btn run-btn-done" onClick={() => save({ done_at: new Date().toISOString(), skipped: false })}>Done</button>
-              <button className="run-btn" onClick={() => save({ done_at: null, skipped: true })}>Skip</button>
+              <button className="run-btn run-btn-done" disabled={busy} onClick={() => save({ done_at: new Date().toISOString(), skipped: false })}>Done</button>
+              <button className="run-btn" disabled={busy} onClick={() => save({ done_at: null, skipped: true })}>Skip</button>
             </>}
             {(done || row.skipped) && <>
-              <button className="run-btn" onClick={() => save({})}>Save note</button>
-              <button className="run-btn" onClick={() => save({ done_at: null, skipped: false })}>Undo</button>
+              <button className="run-btn" disabled={busy} onClick={() => save({})}>Save note</button>
+              <button className="run-btn" disabled={busy} onClick={() => save({ done_at: null, skipped: false })}>Undo</button>
             </>}
           </div>
         </>
       )}
       {finished && (row.measured_value || row.note) && (
-        <div className="proc-source">{row.measured_value ? `${detail?.measure_label || 'Value'}: ${row.measured_value}` : ''} {row.note || ''}</div>
+        <div className="proc-source">{row.measured_value ? `${detail.measure_label || 'Value'}: ${row.measured_value}` : ''} {row.note || ''}</div>
       )}
     </div>
   )
@@ -72,7 +81,8 @@ export default function ProcedureRun() {
   const { runId } = useParams()
   const storage = useMemo(() => safeStorage(typeof window !== 'undefined' ? window : undefined), [])
   const [run, setRun] = useState(null)
-  const [stepDetails, setStepDetails] = useState([])
+  const hasRun = useRef(false)
+  const [sendingDirect, setSendingDirect] = useState(false)
   const [offlineCopy, setOfflineCopy] = useState(false)
   const [loadError, setLoadError] = useState(null)
   const [queue, setQueue] = useState(() => readQueue(storage, runId))
@@ -86,17 +96,16 @@ export default function ProcedureRun() {
     try {
       const { data, error } = await getRun(runId)
       if (error) throw error
-      const detailsRes = await getProcedureSteps(data.procedure_id)
-      const details = detailsRes.error ? [] : detailsRes.data || []
-      setRun(data); setStepDetails(details); setOfflineCopy(false); setLoadError(null)
-      storage.set(cacheKey(runId), JSON.stringify({ run: data, details }))
+      setRun(data); hasRun.current = true; setOfflineCopy(false); setLoadError(null)
+      storage.set(cacheKey(runId), JSON.stringify({ run: data }))
     } catch (e) {
+      // Already showing the run: keep what is on screen rather than an older cached copy.
+      if (hasRun.current) { setOfflineCopy(true); return }
       const cached = storage.get(cacheKey(runId))
       if (cached) {
         try {
           const parsed = JSON.parse(cached)
-          setRun(parsed.run); setStepDetails(parsed.details || []); setOfflineCopy(true)
-          return
+          if (parsed.run) { setRun(parsed.run); hasRun.current = true; setOfflineCopy(true); return }
         } catch { /* fall through */ }
       }
       setLoadError(msg(e))
@@ -112,7 +121,7 @@ export default function ProcedureRun() {
       for (const f of res.failed) nextFailed[f.entry.kind === 'finish' ? 'finish' : f.entry.step_no] = msg(f.error)
       if (res.sent > 0) await load()
       setFailed(nextFailed)
-      setQueue(res.remaining)
+      setQueue(readQueue(storage, runId))
     } catch (e) {
       setActionError(msg(e))
     } finally {
@@ -137,10 +146,15 @@ export default function ProcedureRun() {
 
   // Storage blocked or full: send straight away and only show the change once the server has it.
   const sendDirect = async entry => {
-    const { error } = await sendQueueEntry(runId, entry)
-    if (error) { setActionError(`Not saved (no offline storage on this browser): ${msg(error)}. Try again when you have signal.`); return }
-    setActionError(null)
-    await load()
+    setSendingDirect(true)
+    try {
+      const { error } = await sendQueueEntry(runId, entry)
+      if (error) { setActionError(`Not saved (no offline storage on this browser): ${msg(error)}. Try again when you have signal.`); return }
+      setActionError(null)
+      await load()
+    } finally {
+      setSendingDirect(false)
+    }
   }
 
   const saveStep = async (stepNo, fields) => {
@@ -171,7 +185,6 @@ export default function ProcedureRun() {
   }
 
   const rows = useMemo(() => mergeServerAndQueue(run?.procedure_run_steps || [], queue), [run, queue])
-  const detailByNo = useMemo(() => Object.fromEntries(stepDetails.map(s => [s.step_no, s])), [stepDetails])
   const progress = runProgress(rows)
   const finishQueued = queue.some(e => e.kind === 'finish')
   const finished = run?.status === 'done' || run?.status === 'abandoned' || finishQueued
@@ -205,7 +218,8 @@ export default function ProcedureRun() {
 
       {!storage.available && <div className="proc-warning">Offline saving is unavailable on this browser (private mode?) — each tick needs signal.</div>}
       {offlineCopy && <div className="proc-warning">No signal — showing the copy saved on this phone. Ticks are kept and sent when signal returns.</div>}
-      {updatedSince && <div className="proc-warning">This procedure has been updated since this run started. This run keeps the steps it started with.</div>}
+      {updatedSince && <div className="proc-warning">This procedure has been updated since this run started. This run keeps the steps, torques and cautions it started with.</div>}
+      {sendingDirect && <div className="run-waiting">Sending…</div>}
       {waiting > 0 && <div className="run-waiting">⏳ {waiting} {waiting === 1 ? 'change' : 'changes'} waiting to send{failed.finish ? ` — finish not sent: ${failed.finish}` : ''}</div>}
       {actionError && <div className="form-error">{actionError}</div>}
 
@@ -219,13 +233,13 @@ export default function ProcedureRun() {
           <div className="form-section-title">{g.phase}</div>
           {g.rows.map(r => (
             <StepCard
-              key={`${r.step_no}-${r.client_updated_at || ''}`}
+              key={r.step_no}
               row={r}
-              detail={detailByNo[r.step_no]}
               failedError={failed[r.step_no]}
               isCurrent={r.step_no === currentNo}
               onSave={saveStep}
               finished={finished}
+              busy={sendingDirect}
             />
           ))}
         </div>

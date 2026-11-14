@@ -2,6 +2,7 @@
 // never throws, so pages can show the real error. RLS scopes everything to the owner.
 
 import { supabase } from '../supabase'
+import { drainQueue, isNewer, queuedRunIds } from './tickQueue'
 
 const wrap = async fn => {
   try {
@@ -140,11 +141,19 @@ export function startRun({ procedure, steps, snagId, workOrderId, vehicleId }) {
       step_no: s.step_no,
       step_text_snapshot: s.text,
       phase_snapshot: s.phase,
+      caution_snapshot: s.caution,
+      torque_nm_snapshot: s.torque_nm,
+      torque_item_snapshot: s.torque_item,
+      measure_label_snapshot: s.measure_label,
+      branch_note_snapshot: s.branch_note,
+      source_detail_snapshot: s.source_detail,
+      verify_snapshot: Boolean(s.verify),
     }))
     const { error: stepsError } = await supabase.from('procedure_run_steps').insert(rows)
     if (stepsError) {
-      await supabase.from('procedure_runs').delete().eq('id', run.id)
-      return { data: null, error: stepsError }
+      const { error: undoError } = await supabase.from('procedure_runs').delete().eq('id', run.id)
+      const extra = undoError ? ` An empty run may be left on the snag — delete it: ${undoError.message}` : ''
+      return { data: null, error: { message: `${stepsError.message}.${extra}` } }
     }
     return { data: { id: run.id }, error: null }
   })
@@ -180,7 +189,7 @@ export function sendQueueEntry(runId, entry) {
         .eq('id', runId)
       return { data: null, error }
     }
-    const { error } = await supabase.from('procedure_run_steps')
+    const { data, error } = await supabase.from('procedure_run_steps')
       .update({
         done_at: entry.done_at,
         skipped: entry.skipped,
@@ -192,7 +201,18 @@ export function sendQueueEntry(runId, entry) {
       .eq('step_no', entry.step_no)
       // Newest wins on the server too: never overwrite a row changed later (e.g. from another device).
       .or(`client_updated_at.is.null,client_updated_at.lte.${entry.client_updated_at}`)
-    return { data: null, error }
+      .select('step_no')
+    if (error) return { data: null, error }
+    if (data && data.length > 0) return { data: null, error: null }
+    // Nothing updated: only fine if the server already holds this change or a newer one.
+    const { data: row, error: readError } = await supabase.from('procedure_run_steps')
+      .select('client_updated_at').eq('run_id', runId).eq('step_no', entry.step_no).maybeSingle()
+    if (readError) return { data: null, error: readError }
+    if (!row) return { data: null, error: { message: `Step ${entry.step_no} is missing on the server` } }
+    if (isNewer(entry.client_updated_at, row.client_updated_at)) {
+      return { data: null, error: { message: `Step ${entry.step_no} was not saved by the server` } }
+    }
+    return { data: null, error: null }
   })
 }
 
@@ -214,14 +234,30 @@ export function addPartToSnag(snagId, ipcPartId, quantity) {
 
 export function listRunsForSnags(snagIds) {
   return wrap(async () => {
-    if (!snagIds.length) return { data: [], error: null }
-    const { data, error } = await supabase
-      .from('procedure_runs')
-      .select('id, snag_id, status, procedures(title), procedure_run_steps(done_at, skipped)')
-      .in('snag_id', snagIds)
-      .order('created_at', { ascending: false })
-    return { data, error }
+    const all = []
+    for (let i = 0; i < snagIds.length; i += 100) {
+      const { data, error } = await supabase
+        .from('procedure_runs')
+        .select('id, snag_id, status, procedures(title), procedure_run_steps(done_at, skipped)')
+        .in('snag_id', snagIds.slice(i, i + 100))
+        .order('created_at', { ascending: false })
+      if (error) return { data: null, error }
+      all.push(...(data || []))
+    }
+    return { data: all, error: null }
   })
+}
+
+// Send anything waiting on this device, for every run (app start / back online).
+export async function drainAllQueues(storage) {
+  let sent = 0
+  for (const runId of queuedRunIds(storage)) {
+    try {
+      const res = await drainQueue(storage, runId, entry => sendQueueEntry(runId, entry))
+      sent += res.sent
+    } catch { /* stays queued; retried next time */ }
+  }
+  return sent
 }
 
 // IPC rows for just the part numbers a file mentions, on that vehicle's catalogue(s).

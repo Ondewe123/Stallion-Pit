@@ -36,7 +36,23 @@ export function safeStorage(win = globalThis) {
       if (!ls) return
       try { ls.removeItem(key) } catch { /* ignore */ }
     },
+    keys() {
+      if (!ls) return []
+      try {
+        const out = []
+        for (let i = 0; i < ls.length; i++) out.push(ls.key(i))
+        return out.filter(Boolean)
+      } catch { return [] }
+    },
   }
+}
+
+// Run ids that still have entries waiting on this device.
+export function queuedRunIds(storage) {
+  return (storage.keys ? storage.keys() : [])
+    .filter(k => k.startsWith(PREFIX))
+    .map(k => k.slice(PREFIX.length))
+    .filter(id => readQueue(storage, id).length > 0)
 }
 
 // Compare two timestamps: real dates by time, anything else as text.

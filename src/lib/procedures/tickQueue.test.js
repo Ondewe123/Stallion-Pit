@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { drainQueue, enqueue, mergeServerAndQueue, queueKey, readQueue, safeStorage } from './tickQueue.js'
+import { drainQueue, enqueue, mergeServerAndQueue, queueKey, queuedRunIds, readQueue, safeStorage } from './tickQueue.js'
 
 function fakeWindow({ throwOnSet = false } = {}) {
   const map = new Map()
@@ -8,6 +8,8 @@ function fakeWindow({ throwOnSet = false } = {}) {
       getItem: k => (map.has(k) ? map.get(k) : null),
       setItem: (k, v) => { if (throwOnSet) throw new Error('QuotaExceeded'); map.set(k, String(v)) },
       removeItem: k => { map.delete(k) },
+      get length() { return map.size },
+      key: i => [...map.keys()][i] ?? null,
     },
   }
 }
@@ -81,6 +83,17 @@ describe('enqueue edge cases', () => {
     const { queue } = enqueue(s, 'r', { ...step(1, undefined, { note: 'new' }), client_updated_at: undefined })
     expect(queue[0].note).toBe('new')
     expect(queue[0].client_updated_at).toBeTruthy()
+  })
+})
+
+describe('queuedRunIds', () => {
+  it('lists only runs with waiting entries', () => {
+    const s = safeStorage(fakeWindow())
+    enqueue(s, 'run-a', step(1, 't1'))
+    enqueue(s, 'run-b', step(1, 't1'))
+    s.set('other-key', 'x')
+    s.set(queueKey('run-c'), '[]')
+    expect(queuedRunIds(s).sort()).toEqual(['run-a', 'run-b'])
   })
 })
 

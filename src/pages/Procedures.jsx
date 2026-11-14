@@ -90,7 +90,7 @@ function StepEditor({ step, onSave, onCancel }) {
   )
 }
 
-function ProcedureDetail({ id, snagContext, onBack, onUse, onChanged }) {
+function ProcedureDetail({ id, snagContext, onBack, onUse, onChanged, starting }) {
   const [proc, setProc] = useState(null)
   const [error, setError] = useState(null)
   const [editing, setEditing] = useState(null)
@@ -155,7 +155,7 @@ function ProcedureDetail({ id, snagContext, onBack, onUse, onChanged }) {
         {proc.summary && <p className="page-sub">{proc.summary}</p>}
         {proc.ipc_catalog_group && <p className="page-sub">IPC group {proc.ipc_catalog_group}{proc.ipc_subgroup ? `/${proc.ipc_subgroup}` : ''} — see the IPC page</p>}
         <div className="row-actions" style={{ marginTop: 8 }}>
-          {snagContext && <button className="btn-primary proc-btn-inline" onClick={() => onUse(proc)}>Use on “{snagContext.title}”</button>}
+          {snagContext && <button className="btn-primary proc-btn-inline" disabled={starting} onClick={() => onUse(proc)}>{starting ? 'Starting…' : `Use on “${snagContext.title}”`}</button>}
           <button className="row-btn" onClick={markChecked} disabled={busy}>{proc.status === 'checked' ? 'Mark as draft' : 'Mark checked against source'}</button>
           {confirmDelete
             ? <><button className="row-btn row-btn-danger" onClick={remove} disabled={busy}>Confirm delete</button><button className="row-btn" onClick={() => setConfirmDelete(false)}>Cancel</button></>
@@ -255,6 +255,7 @@ export default function Procedures() {
   const [selectedId, setSelectedId] = useState(null)
   const [plan, setPlan] = useState(null)
   const [importErrors, setImportErrors] = useState([])
+  const [importSaved, setImportSaved] = useState(false)
   const [busy, setBusy] = useState(false)
 
   const fetchList = useCallback(async () => {
@@ -273,7 +274,7 @@ export default function Procedures() {
     const f = fileInput.files?.[0]
     fileInput.value = ''
     if (!f) return
-    setImportErrors([]); setPlan(null); setBusy(true)
+    setImportErrors([]); setImportSaved(false); setPlan(null); setBusy(true)
     try {
       let file
       try { file = JSON.parse(await f.text()) } catch { setImportErrors(['That file is not valid JSON.']); return }
@@ -306,7 +307,7 @@ export default function Procedures() {
     setBusy(true)
     try {
       const { data, error } = await applyImport(plan)
-      if (error) { setImportErrors([msg(error)]); return }
+      if (error) { setImportSaved(Boolean(data?.id)); setImportErrors([msg(error)]); return }
       setPlan(null)
       await fetchList()
       if (plan.vehicleId === activeVehicle?.id) setSelectedId(data.id)
@@ -328,7 +329,7 @@ export default function Procedures() {
         steps: full.procedure_steps,
         snagId: snagContext.id,
         workOrderId: snagContext.workOrderId || null,
-        vehicleId: activeVehicle.id,
+        vehicleId: snagContext.vehicleId || activeVehicle.id,
       })
       if (runError) { setListError(`Could not start the run (needs signal): ${msg(runError)}`); return }
       navigate(`/procedures/run/${data.id}`)
@@ -368,14 +369,14 @@ export default function Procedures() {
       {listError && <div className="form-error">{listError}</div>}
       {importErrors.length > 0 && (
         <div className="form-error">
-          <strong>Import stopped — nothing was saved:</strong>
+          <strong>{importSaved ? 'Import problem:' : 'Import stopped — nothing was saved:'}</strong>
           <ul className="proc-preview-list">{importErrors.map(e => <li key={e}>{e}</li>)}</ul>
         </div>
       )}
       {plan && <ImportPreview plan={plan} busy={busy} onCancel={() => setPlan(null)} onConfirm={confirmImport} />}
 
       {selectedId ? (
-        <ProcedureDetail id={selectedId} snagContext={snagContext} onBack={() => setSelectedId(null)} onUse={startOnSnag} onChanged={fetchList} />
+        <ProcedureDetail id={selectedId} snagContext={snagContext} onBack={() => setSelectedId(null)} onUse={startOnSnag} onChanged={fetchList} starting={busy} />
       ) : loading ? (
         <div className="placeholder-card"><p>Loading…</p></div>
       ) : groups.length === 0 ? (

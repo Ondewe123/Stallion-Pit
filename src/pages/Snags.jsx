@@ -7,6 +7,9 @@ import { filterByVehicleOptions } from '../lib/ipc/optionCodes'
 import { formatGbp, formatKes, linkPriceSnapshots, priceSnapshotKey } from '../lib/priceOptions/snapshots'
 import { localToday } from '../lib/dates'
 import { listRunsForSnags } from '../lib/procedures/api'
+import { readQueue, safeStorage } from '../lib/procedures/tickQueue'
+
+const procStorage = safeStorage(typeof window !== 'undefined' ? window : undefined)
 import {
   addSelectedIpcPart,
   collapseSupersededIpcParts,
@@ -611,7 +614,8 @@ export default function Snags() {
     const ids = logs.map(l => l.id).filter(Boolean)
     let cancelled = false
     listRunsForSnags(ids).then(({ data, error }) => {
-      if (cancelled || error) return
+      if (cancelled) return
+      if (error) { setListError(`Could not load procedure runs: ${error.message || error}`); return }
       const map = {}
       for (const r of data || []) (map[r.snag_id] ||= []).push(r)
       setRunsBySnag(map)
@@ -877,10 +881,11 @@ export default function Snags() {
                     {(runsBySnag[log.id] || []).map(r => {
                       const steps = r.procedure_run_steps || []
                       const ticked = steps.filter(s => s.done_at || s.skipped).length
+                      const waiting = readQueue(procStorage, r.id).length
                       return (
                         <div key={r.id} style={{ marginTop: 3 }}>
                           <button className="row-btn" onClick={() => navigate(`/procedures/run/${r.id}`)}>
-                            📘 {r.procedures?.title || 'Procedure'} {ticked}/{steps.length}{r.status === 'done' ? ' ✓' : ''}
+                            📘 {r.procedures?.title || 'Procedure'} {ticked}/{steps.length}{r.status === 'done' ? ' ✓' : ''}{waiting ? ` · ⏳ ${waiting} on this phone` : ''}
                           </button>
                         </div>
                       )
@@ -941,7 +946,7 @@ export default function Snags() {
                       )}
                       {ACTIVE_STATUSES.includes(log.status) && (
                         <button className="row-btn" onClick={() => navigate('/procedures', {
-                          state: { startForSnag: { id: log.id, title: log.title, workOrderId: log.work_order_id || null } },
+                          state: { startForSnag: { id: log.id, title: log.title, workOrderId: log.work_order_id || null, vehicleId: log.vehicle_id } },
                         })}>→ Procedure</button>
                       )}
                       <button className="row-btn" onClick={() => { setSelected(log); setView('edit') }}>Edit</button>
