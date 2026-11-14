@@ -1287,3 +1287,50 @@ input::placeholder { color: var(--text-faint); }
   background: var(--accent-soft);
   color: var(--text-strong);
 }
+
+/* ─── Procedures library ─────────────────────────────────────────────────── */
+.proc-page-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.proc-btn-inline { width: auto; padding: 10px 20px; }
+.proc-file-label { display: inline-block; cursor: pointer; text-align: center; }
+.proc-block { margin-bottom: 14px; }
+.proc-header { margin: 12px 0 16px; }
+.proc-header h3 { color: var(--text-strong); margin-bottom: 6px; }
+.proc-preview { margin-bottom: 16px; border-color: var(--accent-dim); }
+.proc-preview-list { margin: 6px 0 6px 18px; line-height: 1.6; }
+.proc-warning { background: var(--warning-soft); border: 1px solid var(--warning-border); color: var(--warning-strong); border-radius: 6px; padding: 10px 12px; margin: 10px 0; font-size: 13px; }
+.proc-snag-banner { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; background: var(--accent-soft); border: 1px solid var(--accent-dim); border-radius: 6px; padding: 10px 12px; margin-bottom: 12px; }
+.proc-list-row { padding: 10px 0; border-bottom: 1px solid var(--border); }
+.proc-list-row:last-child { border-bottom: none; }
+.proc-list-title { background: none; border: none; color: var(--text-strong); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; padding: 0; text-align: left; }
+.proc-list-title:hover { color: var(--accent); }
+.proc-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+.proc-source { color: var(--text-muted); font-size: 12px; }
+.proc-torque { font-family: var(--font-mono); font-size: 12px; background: var(--accent-soft); color: var(--accent); border: 1px solid var(--accent-dim); border-radius: 999px; padding: 2px 10px; }
+.proc-caution { background: var(--danger-soft); border-left: 3px solid var(--danger-strong); color: var(--text-strong); padding: 6px 10px; margin-top: 6px; font-size: 13px; }
+.proc-branch { color: var(--warning-strong); font-size: 12px; font-style: italic; margin-bottom: 4px; }
+.proc-step { display: flex; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.proc-step:last-child { border-bottom: none; }
+.proc-step-no { flex: 0 0 28px; height: 28px; border-radius: 50%; background: var(--surface-2); color: var(--accent); display: flex; align-items: center; justify-content: center; font-family: var(--font-mono); font-size: 13px; }
+.proc-step-body { flex: 1; min-width: 0; }
+.proc-step-editor { background: var(--surface-2); padding: 10px; border-radius: 6px; }
+
+.run-page { font-size: 17px; }
+.run-waiting { background: var(--warning-soft); border: 1px solid var(--warning-border); color: var(--warning-strong); border-radius: 6px; padding: 12px; margin: 10px 0; font-weight: 600; }
+.run-progress { margin: 8px 0 16px; }
+.run-progress-bar { height: 10px; background: var(--surface-2); border-radius: 999px; overflow: hidden; margin-bottom: 6px; }
+.run-progress-bar > div { height: 100%; background: var(--success-strong); transition: width 0.3s; }
+.run-phase { margin-bottom: 18px; }
+.run-step { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px; margin-bottom: 12px; }
+.run-step-current { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent-dim); }
+.run-step-done { border-color: var(--success-border); background: var(--success-soft); }
+.run-step-skipped { opacity: 0.7; }
+.run-step-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+.run-step-no { font-family: var(--font-mono); color: var(--accent); font-size: 15px; }
+.run-sync { font-size: 13px; color: var(--text-muted); }
+.run-step-text { color: var(--text-strong); line-height: 1.5; }
+.run-error { color: var(--danger-strong); font-size: 13px; margin-top: 8px; }
+.run-input { margin-top: 10px; }
+.run-input input, .run-input textarea { font-size: 17px; min-height: 48px; }
+.run-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+.run-btn { min-height: 48px; min-width: 96px; padding: 10px 18px; font-size: 17px; border-radius: 8px; border: 1px solid var(--border-strong); background: var(--surface-2); color: var(--text-strong); cursor: pointer; }
+.run-btn-done { background: var(--success); border-color: var(--success-strong); color: #fff; font-weight: 600; flex: 1; }

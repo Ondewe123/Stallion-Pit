@@ -1,0 +1,256 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Link, useParams } from 'react-router-dom'
+import { getProcedureSteps, getRun, sendQueueEntry } from '../lib/procedures/api'
+import { runProgress } from '../lib/procedures/progress'
+import { drainQueue, enqueue, isNewer, mergeServerAndQueue, readQueue, safeStorage } from '../lib/procedures/tickQueue'
+
+const RETRY_MS = 30000
+const cacheKey = runId => `sp-proc-run:${runId}`
+const msg = e => e?.message || String(e)
+
+function StepCard({ row, detail, failedError, isCurrent, onSave, finished }) {
+  const [measured, setMeasured] = useState(row.measured_value || '')
+  const [note, setNote] = useState(row.note || '')
+  const done = Boolean(row.done_at) && !row.skipped
+  const state = failedError ? 'failed' : row.syncState
+
+  const save = (patch) => onSave(row.step_no, {
+    done_at: row.done_at, skipped: row.skipped, measured_value: measured.trim() || null, note: note.trim() || null, ...patch,
+  })
+
+  return (
+    <div className={`run-step ${done ? 'run-step-done' : ''} ${row.skipped ? 'run-step-skipped' : ''} ${isCurrent ? 'run-step-current' : ''}`}>
+      <div className="run-step-head">
+        <span className="run-step-no">{row.step_no}</span>
+        <span className="run-sync" title={failedError || ''}>
+          {state === 'waiting' && '⏳ waiting to send'}
+          {state === 'saved' && (row.done_at || row.skipped) && '✓ saved'}
+          {state === 'failed' && '⚠ not sent yet'}
+        </span>
+      </div>
+      {detail?.branch_note && <div className="proc-branch">{detail.branch_note}</div>}
+      <div className="run-step-text">{row.step_text_snapshot}</div>
+      {detail?.caution && <div className="proc-caution">⚠ {detail.caution}</div>}
+      <div className="proc-meta">
+        {detail?.torque_nm != null && <span className="proc-torque">{Number(detail.torque_nm)} Nm{detail.torque_item ? ` · ${detail.torque_item}` : ''}</span>}
+        {detail?.verify && <span className="badge badge-amber">verify</span>}
+        {detail?.source_detail && <span className="proc-source">{detail.source_detail}</span>}
+      </div>
+      {failedError && <div className="run-error">Not sent: {failedError}. It stays on this phone and retries automatically.</div>}
+      {!finished && (
+        <>
+          {detail?.measure_label && (
+            <div className="form-group run-input">
+              <label>{detail.measure_label}</label>
+              <input inputMode="decimal" value={measured} onChange={e => setMeasured(e.target.value)} />
+            </div>
+          )}
+          <div className="form-group run-input">
+            <label>Note</label>
+            <input value={note} onChange={e => setNote(e.target.value)} placeholder="Optional" />
+          </div>
+          <div className="run-actions">
+            {!done && !row.skipped && <>
+              <button className="run-btn run-btn-done" onClick={() => save({ done_at: new Date().toISOString(), skipped: false })}>Done</button>
+              <button className="run-btn" onClick={() => save({ done_at: null, skipped: true })}>Skip</button>
+            </>}
+            {(done || row.skipped) && <>
+              <button className="run-btn" onClick={() => save({})}>Save note</button>
+              <button className="run-btn" onClick={() => save({ done_at: null, skipped: false })}>Undo</button>
+            </>}
+          </div>
+        </>
+      )}
+      {finished && (row.measured_value || row.note) && (
+        <div className="proc-source">{row.measured_value ? `${detail?.measure_label || 'Value'}: ${row.measured_value}` : ''} {row.note || ''}</div>
+      )}
+    </div>
+  )
+}
+
+export default function ProcedureRun() {
+  const { runId } = useParams()
+  const storage = useMemo(() => safeStorage(typeof window !== 'undefined' ? window : undefined), [])
+  const [run, setRun] = useState(null)
+  const [stepDetails, setStepDetails] = useState([])
+  const [offlineCopy, setOfflineCopy] = useState(false)
+  const [loadError, setLoadError] = useState(null)
+  const [queue, setQueue] = useState(() => readQueue(storage, runId))
+  const [failed, setFailed] = useState({})
+  const [actionError, setActionError] = useState(null)
+  const [outcome, setOutcome] = useState('')
+  const [confirmFinish, setConfirmFinish] = useState(false)
+  const draining = useRef(false)
+
+  const load = useCallback(async () => {
+    try {
+      const { data, error } = await getRun(runId)
+      if (error) throw error
+      const detailsRes = await getProcedureSteps(data.procedure_id)
+      const details = detailsRes.error ? [] : detailsRes.data || []
+      setRun(data); setStepDetails(details); setOfflineCopy(false); setLoadError(null)
+      storage.set(cacheKey(runId), JSON.stringify({ run: data, details }))
+    } catch (e) {
+      const cached = storage.get(cacheKey(runId))
+      if (cached) {
+        try {
+          const parsed = JSON.parse(cached)
+          setRun(parsed.run); setStepDetails(parsed.details || []); setOfflineCopy(true)
+          return
+        } catch { /* fall through */ }
+      }
+      setLoadError(msg(e))
+    }
+  }, [runId, storage])
+
+  const drain = useCallback(async () => {
+    if (draining.current) return
+    draining.current = true
+    try {
+      const res = await drainQueue(storage, runId, entry => sendQueueEntry(runId, entry))
+      const nextFailed = {}
+      for (const f of res.failed) nextFailed[f.entry.kind === 'finish' ? 'finish' : f.entry.step_no] = msg(f.error)
+      if (res.sent > 0) await load()
+      setFailed(nextFailed)
+      setQueue(res.remaining)
+    } catch (e) {
+      setActionError(msg(e))
+    } finally {
+      draining.current = false
+    }
+  }, [runId, storage, load])
+
+  useEffect(() => { load().then(drain) }, [load, drain])
+
+  useEffect(() => {
+    const onOnline = () => drain()
+    const onVisible = () => { if (document.visibilityState === 'visible') drain() }
+    window.addEventListener('online', onOnline)
+    document.addEventListener('visibilitychange', onVisible)
+    const timer = setInterval(() => { if (readQueue(storage, runId).length) drain() }, RETRY_MS)
+    return () => {
+      window.removeEventListener('online', onOnline)
+      document.removeEventListener('visibilitychange', onVisible)
+      clearInterval(timer)
+    }
+  }, [drain, storage, runId])
+
+  // Storage blocked or full: send straight away and only show the change once the server has it.
+  const sendDirect = async entry => {
+    const { error } = await sendQueueEntry(runId, entry)
+    if (error) { setActionError(`Not saved (no offline storage on this browser): ${msg(error)}. Try again when you have signal.`); return }
+    setActionError(null)
+    await load()
+  }
+
+  const saveStep = async (stepNo, fields) => {
+    setActionError(null)
+    try {
+      const entry = { kind: 'step', step_no: stepNo, ...fields, client_updated_at: new Date().toISOString() }
+      const { queue: q, persisted } = enqueue(storage, runId, entry)
+      if (!persisted) { await sendDirect(entry); return }
+      setQueue(q)
+      await drain()
+    } catch (e) {
+      setActionError(msg(e))
+    }
+  }
+
+  const finish = async () => {
+    setActionError(null)
+    try {
+      const entry = { kind: 'finish', status: 'done', finished_at: new Date().toISOString(), outcome_note: outcome.trim() || null, client_updated_at: new Date().toISOString() }
+      const { queue: q, persisted } = enqueue(storage, runId, entry)
+      setConfirmFinish(false)
+      if (!persisted) { await sendDirect(entry); return }
+      setQueue(q)
+      await drain()
+    } catch (e) {
+      setActionError(msg(e))
+    }
+  }
+
+  const rows = useMemo(() => mergeServerAndQueue(run?.procedure_run_steps || [], queue), [run, queue])
+  const detailByNo = useMemo(() => Object.fromEntries(stepDetails.map(s => [s.step_no, s])), [stepDetails])
+  const progress = runProgress(rows)
+  const finishQueued = queue.some(e => e.kind === 'finish')
+  const finished = run?.status === 'done' || run?.status === 'abandoned' || finishQueued
+  const waiting = queue.length
+  const updatedSince = run?.procedures?.updated_at && run?.procedure_updated_at && isNewer(run.procedures.updated_at, run.procedure_updated_at)
+  const currentNo = rows.find(r => !r.done_at && !r.skipped)?.step_no
+
+  const phases = []
+  for (const r of rows) {
+    const last = phases[phases.length - 1]
+    if (last && last.phase === r.phase_snapshot) last.rows.push(r); else phases.push({ phase: r.phase_snapshot, rows: [r] })
+  }
+
+  if (loadError && !run) return (
+    <div className="page">
+      <div className="form-error">Could not open this run: {loadError}. It needs signal the first time it is opened on this device.</div>
+      <Link to="/snags" className="btn-back">← Snags</Link>
+    </div>
+  )
+  if (!run) return <div className="page"><div className="placeholder-card"><p>Loading…</p></div></div>
+
+  const pct = progress.total ? Math.round(((progress.done + progress.skipped) / progress.total) * 100) : 0
+
+  return (
+    <div className="page run-page">
+      <Link to="/snags" className="btn-back">← Snags</Link>
+      <div className="page-header">
+        <h2>{run.procedures?.title || 'Procedure'}</h2>
+        {run.snags?.title && <p className="page-sub">Snag: {run.snags.title}</p>}
+      </div>
+
+      {!storage.available && <div className="proc-warning">Offline saving is unavailable on this browser (private mode?) — each tick needs signal.</div>}
+      {offlineCopy && <div className="proc-warning">No signal — showing the copy saved on this phone. Ticks are kept and sent when signal returns.</div>}
+      {updatedSince && <div className="proc-warning">This procedure has been updated since this run started. This run keeps the steps it started with.</div>}
+      {waiting > 0 && <div className="run-waiting">⏳ {waiting} {waiting === 1 ? 'change' : 'changes'} waiting to send{failed.finish ? ` — finish not sent: ${failed.finish}` : ''}</div>}
+      {actionError && <div className="form-error">{actionError}</div>}
+
+      <div className="run-progress">
+        <div className="run-progress-bar"><div style={{ width: `${pct}%` }} /></div>
+        <div className="proc-source">{progress.done} done · {progress.skipped} skipped · {progress.remaining} to go</div>
+      </div>
+
+      {phases.map(g => (
+        <div key={`${g.phase}-${g.rows[0].step_no}`} className="run-phase">
+          <div className="form-section-title">{g.phase}</div>
+          {g.rows.map(r => (
+            <StepCard
+              key={`${r.step_no}-${r.client_updated_at || ''}`}
+              row={r}
+              detail={detailByNo[r.step_no]}
+              failedError={failed[r.step_no]}
+              isCurrent={r.step_no === currentNo}
+              onSave={saveStep}
+              finished={finished}
+            />
+          ))}
+        </div>
+      ))}
+
+      <div className="card proc-block">
+        {finished ? (
+          <p>{finishQueued ? 'Done — waiting to send.' : `Finished${run.finished_at ? ` ${new Date(run.finished_at).toLocaleString()}` : ''}.`} {run.outcome_note || ''}</p>
+        ) : confirmFinish ? (
+          <>
+            <div className="form-group run-input">
+              <label>Outcome — what did you find and do?</label>
+              <textarea rows={3} value={outcome} onChange={e => setOutcome(e.target.value)} />
+            </div>
+            {progress.remaining > 0 && <p className="proc-warning">{progress.remaining} step(s) not ticked yet.</p>}
+            <div className="run-actions">
+              <button className="run-btn" onClick={() => setConfirmFinish(false)}>Back</button>
+              <button className="run-btn run-btn-done" onClick={finish}>Finish run</button>
+            </div>
+            <p className="proc-source">Finishing does not close the snag — resolve it on the Snags page when you are happy.</p>
+          </>
+        ) : (
+          <button className="run-btn run-btn-done" onClick={() => setConfirmFinish(true)}>Finish…</button>
+        )}
+      </div>
+    </div>
+  )
+}

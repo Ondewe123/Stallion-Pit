@@ -1,0 +1,402 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
+import { useVehicle } from '../contexts/VehicleContext'
+import { normaliseVin, planImport } from '../lib/procedures/importPlan'
+import {
+  addPartToSnag, applyImport, deleteProcedure, findByExternalKey, getProcedure, listProcedures,
+  listVehiclesWithVin, loadIpcPartsForNumbers, setProcedureStatus, startRun, updateStep,
+} from '../lib/procedures/api'
+
+const SOURCE_BADGE = { haynes: 'badge-gold', wis: 'badge-green', other: 'badge' }
+const msg = e => e?.message || String(e)
+
+// Groups procedures by job_key so the Haynes and WIS versions of one job sit together.
+export function groupByJob(procedures) {
+  const groups = new Map()
+  for (const p of procedures || []) {
+    if (!groups.has(p.job_key)) groups.set(p.job_key, [])
+    groups.get(p.job_key).push(p)
+  }
+  return [...groups.entries()]
+    .map(([job_key, items]) => ({ job_key, items }))
+    .sort((a, b) => a.items[0].title.localeCompare(b.items[0].title))
+}
+
+function SourceBadges({ sources }) {
+  return (sources || []).map(s => (
+    <span key={s.ref} className={`badge ${SOURCE_BADGE[s.kind] || 'badge'}`} title={s.citation} style={{ marginRight: 4 }}>
+      {s.kind === 'wis' ? 'WIS' : s.kind === 'haynes' ? 'Haynes' : 'Other'}
+    </span>
+  ))
+}
+
+function ImportPreview({ plan, onConfirm, onCancel, busy }) {
+  return (
+    <div className="card proc-preview">
+      <div className="form-section-title">Import preview</div>
+      <p><strong>{plan.procedureRow.title}</strong> {plan.isReimport && <span className="badge badge-amber">re-import</span>}</p>
+      <ul className="proc-preview-list">
+        <li>{plan.stepRows.length} steps · {plan.verifyCount} marked “verify”</li>
+        <li>Parts: {plan.partsResolved} linked to IPC{plan.partsUnresolved.length ? `, ${plan.partsUnresolved.length} not in IPC (${plan.partsUnresolved.join(', ')})` : ''}</li>
+        <li>Sources: {plan.procedureRow.sources.map(s => s.citation).join('; ')}</li>
+      </ul>
+      {plan.warnings.length > 0 && (
+        <div className="proc-warning">
+          {plan.warnings.map(w => <div key={w}>⚠ {w}</div>)}
+        </div>
+      )}
+      <div className="form-actions">
+        <button className="btn-secondary" onClick={onCancel} disabled={busy}>Cancel</button>
+        <button className="btn-primary" onClick={onConfirm} disabled={busy}>{busy ? 'Saving…' : plan.isReimport ? 'Replace procedure' : 'Import'}</button>
+      </div>
+    </div>
+  )
+}
+
+function StepEditor({ step, onSave, onCancel }) {
+  const [text, setText] = useState(step.text)
+  const [caution, setCaution] = useState(step.caution || '')
+  const [torque, setTorque] = useState(step.torque_nm ?? '')
+  const [verify, setVerify] = useState(step.verify)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState(null)
+  const save = async () => {
+    const torqueNum = torque === '' ? null : Number(torque)
+    if (torqueNum !== null && !Number.isFinite(torqueNum)) { setError('Torque must be a number'); return }
+    setBusy(true); setError(null)
+    try {
+      const { error: e } = await onSave({ text: text.trim(), caution: caution.trim() || null, torque_nm: torqueNum, verify })
+      if (e) setError(msg(e))
+    } catch (e) {
+      setError(msg(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="proc-step-editor">
+      {error && <div className="form-error">{error}</div>}
+      <div className="form-group"><label>Instruction</label><textarea rows={3} value={text} onChange={e => setText(e.target.value)} /></div>
+      <div className="form-group"><label>Caution</label><input value={caution} onChange={e => setCaution(e.target.value)} /></div>
+      <div className="form-row-2">
+        <div className="form-group"><label>Torque (Nm)</label><input inputMode="decimal" value={torque} onChange={e => setTorque(e.target.value)} /></div>
+        <div className="form-group"><label><input type="checkbox" checked={verify} onChange={e => setVerify(e.target.checked)} /> Needs verifying</label></div>
+      </div>
+      <div className="form-actions">
+        <button className="btn-secondary" onClick={onCancel} disabled={busy}>Cancel</button>
+        <button className="btn-primary" onClick={save} disabled={busy || !text.trim()}>{busy ? 'Saving…' : 'Save step'}</button>
+      </div>
+    </div>
+  )
+}
+
+function ProcedureDetail({ id, snagContext, onBack, onUse, onChanged }) {
+  const [proc, setProc] = useState(null)
+  const [error, setError] = useState(null)
+  const [editing, setEditing] = useState(null)
+  const [partMsg, setPartMsg] = useState({})
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [busy, setBusy] = useState(false)
+
+  const load = useCallback(async () => {
+    const { data, error: e } = await getProcedure(id)
+    if (e) setError(msg(e)); else setProc(data)
+  }, [id])
+  useEffect(() => { load() }, [load])
+
+  if (error && !proc) return <div className="form-error">{error}</div>
+  if (!proc) return <div className="placeholder-card"><p>Loading…</p></div>
+
+  const sourceById = Object.fromEntries((proc.sources || []).map(s => [s.ref, s]))
+  const phases = []
+  for (const s of proc.procedure_steps) {
+    const last = phases[phases.length - 1]
+    if (last && last.phase === s.phase) last.steps.push(s); else phases.push({ phase: s.phase, steps: [s] })
+  }
+
+  const markChecked = async () => {
+    setBusy(true); setError(null)
+    try {
+      const next = proc.status === 'checked' ? 'draft' : 'checked'
+      const { error: e } = await setProcedureStatus(proc.id, next)
+      if (e) setError(msg(e)); else { await load(); onChanged() }
+    } finally { setBusy(false) }
+  }
+
+  const remove = async () => {
+    setBusy(true); setError(null)
+    try {
+      const { error: e } = await deleteProcedure(proc.id)
+      if (e) setError(msg(e))
+      else { onChanged(); onBack() }
+    } finally { setBusy(false); setConfirmDelete(false) }
+  }
+
+  const addPart = async part => {
+    setPartMsg(m => ({ ...m, [part.id]: 'Adding…' }))
+    try {
+      const { error: e } = await addPartToSnag(snagContext.id, part.ipc_part_id, part.quantity)
+      setPartMsg(m => ({ ...m, [part.id]: e ? `Failed: ${msg(e)}` : 'Added to snag ✓' }))
+    } catch (e) {
+      setPartMsg(m => ({ ...m, [part.id]: `Failed: ${msg(e)}` }))
+    }
+  }
+
+  return (
+    <div>
+      <button className="btn-back" onClick={onBack}>← All procedures</button>
+      {error && <div className="form-error">{error}</div>}
+      <div className="proc-header">
+        <h3>{proc.title}</h3>
+        <div>
+          <SourceBadges sources={proc.sources} />
+          <span className={`badge ${proc.status === 'checked' ? 'badge-green' : 'badge-amber'}`}>{proc.status}</span>
+        </div>
+        {proc.summary && <p className="page-sub">{proc.summary}</p>}
+        {proc.ipc_catalog_group && <p className="page-sub">IPC group {proc.ipc_catalog_group}{proc.ipc_subgroup ? `/${proc.ipc_subgroup}` : ''} — see the IPC page</p>}
+        <div className="row-actions" style={{ marginTop: 8 }}>
+          {snagContext && <button className="btn-primary proc-btn-inline" onClick={() => onUse(proc)}>Use on “{snagContext.title}”</button>}
+          <button className="row-btn" onClick={markChecked} disabled={busy}>{proc.status === 'checked' ? 'Mark as draft' : 'Mark checked against source'}</button>
+          {confirmDelete
+            ? <><button className="row-btn row-btn-danger" onClick={remove} disabled={busy}>Confirm delete</button><button className="row-btn" onClick={() => setConfirmDelete(false)}>Cancel</button></>
+            : <button className="row-btn row-btn-danger" onClick={() => setConfirmDelete(true)}>Delete</button>}
+        </div>
+      </div>
+
+      {(proc.specs || []).length > 0 && (
+        <div className="card proc-block">
+          <div className="form-section-title">Specifications</div>
+          <table className="data-table"><tbody>
+            {proc.specs.map(s => (
+              <tr key={s.label}>
+                <td>{s.label}</td>
+                <td className="mono">{s.value} {s.unit}</td>
+                <td>{s.verify ? <span className="badge badge-amber">verify</span> : <span className="proc-source">{sourceById[s.source_ref]?.citation || ''}</span>}</td>
+              </tr>
+            ))}
+          </tbody></table>
+        </div>
+      )}
+
+      {((proc.tools || []).length > 0 || (proc.consumables || []).length > 0) && (
+        <div className="card proc-block">
+          {(proc.tools || []).length > 0 && <><div className="form-section-title">Tools</div><p>{proc.tools.join(' · ')}</p></>}
+          {(proc.consumables || []).length > 0 && <><div className="form-section-title">Consumables</div>
+            <ul className="proc-preview-list">{proc.consumables.map(c => <li key={c.name}><strong>{c.name}</strong>{c.spec ? ` — ${c.spec}` : ''}</li>)}</ul></>}
+        </div>
+      )}
+
+      {(proc.procedure_parts || []).length > 0 && (
+        <div className="card proc-block">
+          <div className="form-section-title">Parts</div>
+          <table className="data-table"><tbody>
+            {proc.procedure_parts.map(p => (
+              <tr key={p.id}>
+                <td className="mono">{p.part_number}</td>
+                <td>{p.name}{p.optional && <span className="badge" style={{ marginLeft: 6 }}>if needed</span>}{p.note && <div className="proc-source">{p.note}</div>}</td>
+                <td className="mono">×{Number(p.quantity)}</td>
+                <td>
+                  {!p.ipc_part_id && <span className="badge badge-amber">not in IPC</span>}
+                  {p.ipc_part_id && snagContext && (partMsg[p.id]
+                    ? <span className="proc-source">{partMsg[p.id]}</span>
+                    : <button className="row-btn" onClick={() => addPart(p)}>Add to snag</button>)}
+                </td>
+              </tr>
+            ))}
+          </tbody></table>
+        </div>
+      )}
+
+      {phases.map(group => (
+        <div key={`${group.phase}-${group.steps[0].step_no}`} className="card proc-block">
+          <div className="form-section-title">{group.phase}</div>
+          {group.steps.map(s => (
+            <div key={s.id} className="proc-step">
+              <div className="proc-step-no">{s.step_no}</div>
+              <div className="proc-step-body">
+                {editing === s.id ? (
+                  <StepEditor step={s} onCancel={() => setEditing(null)} onSave={async patch => {
+                    const res = await updateStep(s.id, patch)
+                    if (!res.error) { setEditing(null); await load() }
+                    return res
+                  }} />
+                ) : (
+                  <>
+                    {s.branch_note && <div className="proc-branch">{s.branch_note}</div>}
+                    <div>{s.text}</div>
+                    {s.caution && <div className="proc-caution">⚠ {s.caution}</div>}
+                    <div className="proc-meta">
+                      {s.torque_nm != null && <span className="proc-torque">{Number(s.torque_nm)} Nm{s.torque_item ? ` · ${s.torque_item}` : ''}</span>}
+                      {s.verify && <span className="badge badge-amber">verify</span>}
+                      {s.edited_at && <span className="badge">edited</span>}
+                      {s.measure_label && <span className="badge">records: {s.measure_label}</span>}
+                      <span className="proc-source">{sourceById[s.source_ref]?.kind === 'wis' ? 'WIS' : sourceById[s.source_ref]?.kind === 'haynes' ? 'Haynes' : ''} {s.source_detail || ''}</span>
+                      <button className="row-btn" onClick={() => setEditing(s.id)}>Edit</button>
+                    </div>
+                  </>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+export default function Procedures() {
+  const { activeVehicle } = useVehicle()
+  const location = useLocation()
+  const navigate = useNavigate()
+  const snagContext = location.state?.startForSnag || null
+  const [procedures, setProcedures] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [listError, setListError] = useState(null)
+  const [selectedId, setSelectedId] = useState(null)
+  const [plan, setPlan] = useState(null)
+  const [importErrors, setImportErrors] = useState([])
+  const [busy, setBusy] = useState(false)
+
+  const fetchList = useCallback(async () => {
+    if (!activeVehicle) return
+    setLoading(true)
+    const { data, error } = await listProcedures(activeVehicle.id)
+    if (error) setListError(msg(error)); else { setProcedures(data); setListError(null) }
+    setLoading(false)
+  }, [activeVehicle])
+  useEffect(() => { fetchList() }, [fetchList])
+
+  const groups = useMemo(() => groupByJob(procedures), [procedures])
+
+  const onFile = async e => {
+    const fileInput = e.target
+    const f = fileInput.files?.[0]
+    fileInput.value = ''
+    if (!f) return
+    setImportErrors([]); setPlan(null); setBusy(true)
+    try {
+      let file
+      try { file = JSON.parse(await f.text()) } catch { setImportErrors(['That file is not valid JSON.']); return }
+      const vehiclesRes = await listVehiclesWithVin()
+      if (vehiclesRes.error) { setImportErrors([msg(vehiclesRes.error)]); return }
+      const vin = normaliseVin(file?.vehicle?.vin)
+      const vehicle = (vehiclesRes.data || []).find(v => normaliseVin(v.vin) === vin)
+      const numbers = [...(file?.parts || []).map(p => p?.part_number), ...(file?.steps || []).flatMap(s => s?.part_numbers || [])]
+        .filter(n => typeof n === 'string')
+      const ipcRes = vehicle ? await loadIpcPartsForNumbers(vehicle.id, numbers) : { data: [], error: null }
+      if (ipcRes.error) { setImportErrors([msg(ipcRes.error)]); return }
+      const existingRes = typeof file?.external_key === 'string' ? await findByExternalKey(file.external_key.trim()) : { data: null, error: null }
+      if (existingRes.error) { setImportErrors([msg(existingRes.error)]); return }
+      const result = planImport({
+        file,
+        vehicles: vehiclesRes.data,
+        ipcParts: ipcRes.data,
+        existingProcedure: existingRes.data,
+        existingSteps: existingRes.data?.procedure_steps || [],
+      })
+      if (!result.ok) setImportErrors(result.errors); else setPlan(result)
+    } catch (err) {
+      setImportErrors([msg(err)])
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const confirmImport = async () => {
+    setBusy(true)
+    try {
+      const { data, error } = await applyImport(plan)
+      if (error) { setImportErrors([msg(error)]); return }
+      setPlan(null)
+      await fetchList()
+      if (plan.vehicleId === activeVehicle?.id) setSelectedId(data.id)
+      else setImportErrors(['Imported for another vehicle (matched by VIN) — switch vehicle to see it.'])
+    } catch (err) {
+      setImportErrors([msg(err)])
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const startOnSnag = async proc => {
+    setBusy(true); setListError(null)
+    try {
+      const { data: full, error } = await getProcedure(proc.id)
+      if (error) { setListError(msg(error)); return }
+      const { data, error: runError } = await startRun({
+        procedure: full,
+        steps: full.procedure_steps,
+        snagId: snagContext.id,
+        workOrderId: snagContext.workOrderId || null,
+        vehicleId: activeVehicle.id,
+      })
+      if (runError) { setListError(`Could not start the run (needs signal): ${msg(runError)}`); return }
+      navigate(`/procedures/run/${data.id}`)
+    } catch (err) {
+      setListError(msg(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (!activeVehicle) return (
+    <div className="page">
+      <div className="page-header"><h2>Procedures</h2></div>
+      <div className="placeholder-card"><span>📘</span><p>Select a vehicle to view procedures</p></div>
+    </div>
+  )
+
+  return (
+    <div className="page">
+      <div className="page-header proc-page-header">
+        <div>
+          <h2>Procedures</h2>
+          <p className="page-sub">{activeVehicle.name} · {activeVehicle.year} {activeVehicle.make} {activeVehicle.model}</p>
+        </div>
+        <label className="btn-primary proc-btn-inline proc-file-label">
+          {busy && !plan ? 'Reading…' : 'Import procedure'}
+          <input type="file" accept="application/json,.json" onChange={onFile} hidden disabled={busy} />
+        </label>
+      </div>
+
+      {snagContext && (
+        <div className="proc-snag-banner">
+          Pick a procedure to use on snag: <strong>{snagContext.title}</strong>
+          <button className="row-btn" onClick={() => navigate('/procedures', { replace: true, state: null })}>Cancel</button>
+        </div>
+      )}
+      {listError && <div className="form-error">{listError}</div>}
+      {importErrors.length > 0 && (
+        <div className="form-error">
+          <strong>Import stopped — nothing was saved:</strong>
+          <ul className="proc-preview-list">{importErrors.map(e => <li key={e}>{e}</li>)}</ul>
+        </div>
+      )}
+      {plan && <ImportPreview plan={plan} busy={busy} onCancel={() => setPlan(null)} onConfirm={confirmImport} />}
+
+      {selectedId ? (
+        <ProcedureDetail id={selectedId} snagContext={snagContext} onBack={() => setSelectedId(null)} onUse={startOnSnag} onChanged={fetchList} />
+      ) : loading ? (
+        <div className="placeholder-card"><p>Loading…</p></div>
+      ) : groups.length === 0 ? (
+        <div className="placeholder-card"><span>📘</span><p>No procedures yet for this vehicle. Use “Import procedure” to add one from a procedure file.</p></div>
+      ) : (
+        groups.map(g => (
+          <div key={g.job_key} className="card proc-block">
+            {g.items.map(p => (
+              <div key={p.id} className="proc-list-row">
+                <button className="proc-list-title" onClick={() => setSelectedId(p.id)}>{p.title}</button>
+                <div className="proc-meta">
+                  <SourceBadges sources={p.sources} />
+                  <span className={`badge ${p.status === 'checked' ? 'badge-green' : 'badge-amber'}`}>{p.status}</span>
+                  <span className="proc-source">{p.stepCount} steps{p.verifyCount ? ` · ${p.verifyCount} to verify` : ''}{p.runCount ? ` · ${p.runCount} run${p.runCount > 1 ? 's' : ''}` : ''}</span>
+                  {snagContext && <button className="row-btn" onClick={() => startOnSnag(p)} disabled={busy}>Use on this snag</button>}
+                </div>
+              </div>
+            ))}
+          </div>
+        ))
+      )}
+    </div>
+  )
+}

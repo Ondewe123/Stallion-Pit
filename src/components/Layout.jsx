@@ -16,6 +16,7 @@ const NAV_ITEMS = [
   { path: '/maintenance', label: 'Schedule',  short: 'Schedule', icon: '📅' },
   { path: '/templates',   label: 'Templates', short: 'Tpl',      icon: '📋', desktopOnly: true },
   { path: '/work-orders', label: 'Work Orders', short: 'Jobs',   icon: '🛠️', desktopOnly: true },
+  { path: '/procedures',  label: 'Procedures', short: 'Proc',   icon: '📘', desktopOnly: true },
   { path: '/snags',       label: 'Snags',     short: 'Snags',    icon: '⚠️'  },
   { path: '/dtc',         label: 'DTC Log',   short: 'DTC',      icon: '🩺', desktopOnly: true },
   { path: '/documents',   label: 'Documents', short: 'Docs',     icon: '📄', desktopOnly: true },

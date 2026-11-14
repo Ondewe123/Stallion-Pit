@@ -6,6 +6,7 @@ import { fetchAllRows } from '../lib/supabase/fetchAllRows'
 import { filterByVehicleOptions } from '../lib/ipc/optionCodes'
 import { formatGbp, formatKes, linkPriceSnapshots, priceSnapshotKey } from '../lib/priceOptions/snapshots'
 import { localToday } from '../lib/dates'
+import { listRunsForSnags } from '../lib/procedures/api'
 import {
   addSelectedIpcPart,
   collapseSupersededIpcParts,
@@ -605,6 +606,19 @@ export default function Snags() {
 
   useEffect(() => { fetchLogs() }, [fetchLogs])
 
+  const [runsBySnag, setRunsBySnag] = useState({})
+  useEffect(() => {
+    const ids = logs.map(l => l.id).filter(Boolean)
+    let cancelled = false
+    listRunsForSnags(ids).then(({ data, error }) => {
+      if (cancelled || error) return
+      const map = {}
+      for (const r of data || []) (map[r.snag_id] ||= []).push(r)
+      setRunsBySnag(map)
+    })
+    return () => { cancelled = true }
+  }, [logs])
+
   const fetchIpcParts = useCallback(async () => {
     if (!activeVehicle) return
     setIpcLoading(true)
@@ -860,6 +874,17 @@ export default function Snags() {
                     {log.resolved_at && (
                       <div style={{ color: 'var(--text-faint)', fontSize: 11 }}>resolved {log.resolved_at}</div>
                     )}
+                    {(runsBySnag[log.id] || []).map(r => {
+                      const steps = r.procedure_run_steps || []
+                      const ticked = steps.filter(s => s.done_at || s.skipped).length
+                      return (
+                        <div key={r.id} style={{ marginTop: 3 }}>
+                          <button className="row-btn" onClick={() => navigate(`/procedures/run/${r.id}`)}>
+                            📘 {r.procedures?.title || 'Procedure'} {ticked}/{steps.length}{r.status === 'done' ? ' ✓' : ''}
+                          </button>
+                        </div>
+                      )
+                    })}
                     {(log.snag_ipc_parts || []).length > 0 && (
                       <div style={{ color: 'var(--text-faint)', fontSize: 11, marginTop: 3 }}>
                         IPC: {(log.snag_ipc_parts || []).map(link => {
@@ -913,6 +938,11 @@ export default function Snags() {
                             },
                           },
                         })}>→ Job</button>
+                      )}
+                      {ACTIVE_STATUSES.includes(log.status) && (
+                        <button className="row-btn" onClick={() => navigate('/procedures', {
+                          state: { startForSnag: { id: log.id, title: log.title, workOrderId: log.work_order_id || null } },
+                        })}>→ Procedure</button>
                       )}
                       <button className="row-btn" onClick={() => { setSelected(log); setView('edit') }}>Edit</button>
                       {deleteConfirm === log.id ? (
