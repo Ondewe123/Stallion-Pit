@@ -123,6 +123,20 @@ describe('planImport', () => {
     expect(plan.warnings).toContain('Re-import will reset status to draft')
   })
 
+  it('trims source refs so steps still match after import', () => {
+    const file = sampleFile({ sources: [{ ref: 'H9 ', kind: 'haynes', citation: 'Haynes' }] })
+    file.steps[0].source_ref = 'H9 '
+    const plan = planImport({ ...base, file })
+    expect(plan.ok).toBe(true)
+    expect(plan.procedureRow.sources[0].ref).toBe('H9')
+    expect(plan.stepRows[0].source_ref).toBe('H9')
+  })
+
+  it('warns when a re-import moves the procedure to another vehicle', () => {
+    const plan = planImport({ ...base, file: sampleFile(), existingProcedure: { id: 'p', status: 'draft', vehicle_id: 'veh-polo' } })
+    expect(plan.warnings.some(w => w.includes('different vehicle'))).toBe(true)
+  })
+
   it('counts verify steps and verify specs', () => {
     const file = sampleFile()
     file.steps[0].verify = true

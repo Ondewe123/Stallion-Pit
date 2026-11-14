@@ -26,15 +26,16 @@ export function validateProcedureFile(obj) {
     obj.sources.forEach((s, i) => {
       const label = `Source ${i + 1}`
       if (!isObj(s) || !nonEmpty(s.ref)) { errors.push(`${label}: ref is missing`); return }
-      if (refs.has(s.ref)) errors.push(`${label}: ref '${s.ref}' is used more than once`)
-      refs.add(s.ref)
+      const ref = s.ref.trim()
+      if (refs.has(ref)) errors.push(`${label}: ref '${ref}' is used more than once`)
+      refs.add(ref)
       if (!SOURCE_KINDS.includes(s.kind)) errors.push(`${label}: kind must be one of ${SOURCE_KINDS.join(', ')}`)
       if (!nonEmpty(s.citation)) errors.push(`${label}: citation is missing`)
     })
   }
 
   const checkRef = (label, ref) => {
-    if (ref !== undefined && ref !== null && ref !== '' && !refs.has(ref)) {
+    if (typeof ref === 'string' && ref.trim() !== '' && !refs.has(ref.trim())) {
       errors.push(`${label}: source_ref '${ref}' is not listed in sources`)
     }
   }

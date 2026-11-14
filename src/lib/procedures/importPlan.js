@@ -46,6 +46,9 @@ export function planImport({ file, vehicles, ipcParts, existingProcedure, existi
 
   const isReimport = Boolean(existingProcedure)
   if (isReimport && existingProcedure.status === 'checked') warnings.push('Re-import will reset status to draft')
+  if (isReimport && existingProcedure.vehicle_id && existingProcedure.vehicle_id !== vehicle.id) {
+    warnings.push('This file is for a different vehicle than the existing procedure - it will move to that vehicle')
+  }
 
   const procedureRow = {
     vehicle_id: vehicle.id,
@@ -57,10 +60,10 @@ export function planImport({ file, vehicles, ipcParts, existingProcedure, existi
     difficulty: textOrNull(file.difficulty),
     ipc_catalog_group: preferred ? String(preferred.catalog_group) : null,
     ipc_subgroup: preferred?.subgroup ? String(preferred.subgroup) : null,
-    specs: file.specs || [],
+    specs: (file.specs || []).map(s => (typeof s.source_ref === 'string' ? { ...s, source_ref: s.source_ref.trim() } : s)),
     tools: file.tools || [],
     consumables: file.consumables || [],
-    sources: file.sources,
+    sources: file.sources.map(s => ({ ...s, ref: s.ref.trim() })),
     status: 'draft',
     format_version: FORMAT,
   }

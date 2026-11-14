@@ -70,7 +70,7 @@ alter table public.procedure_parts enable row level security;
 
 create table if not exists public.procedure_runs (
   id                     uuid primary key default gen_random_uuid(),
-  procedure_id           uuid not null references public.procedures(id) on delete restrict,
+  procedure_id           uuid not null references public.procedures(id) on delete cascade,  -- app refuses to delete a procedure that has runs
   vehicle_id             uuid not null references public.vehicles(id) on delete cascade,
   snag_id                uuid references public.snags(id) on delete set null,
   work_order_id          uuid references public.work_orders(id) on delete set null,

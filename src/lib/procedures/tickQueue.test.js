@@ -52,7 +52,8 @@ describe('queue', () => {
     const s = safeStorage(fakeWindow())
     enqueue(s, 'r', step(1, '2026-11-14T08:00:01Z'))
     enqueue(s, 'r', step(1, '2026-11-14T08:00:02Z', { done_at: null }))
-    const q = enqueue(s, 'r', step(1, '2026-11-14T08:00:03Z', { done_at: '2026-11-14T08:00:03Z' }))
+    const { queue: q, persisted } = enqueue(s, 'r', step(1, '2026-11-14T08:00:03Z', { done_at: '2026-11-14T08:00:03Z' }))
+    expect(persisted).toBe(true)
     expect(q).toHaveLength(1)
     expect(q[0].done_at).toBe('2026-11-14T08:00:03Z')
     expect(readQueue(s, 'r')).toEqual(q)
@@ -61,8 +62,25 @@ describe('queue', () => {
   it('older entry does not replace newer', () => {
     const s = safeStorage(fakeWindow())
     enqueue(s, 'r', step(1, '2026-11-14T08:00:05Z', { note: 'new' }))
-    const q = enqueue(s, 'r', step(1, '2026-11-14T08:00:01Z', { note: 'old' }))
+    const { queue: q } = enqueue(s, 'r', step(1, '2026-11-14T08:00:01Z', { note: 'old' }))
     expect(q[0].note).toBe('new')
+  })
+})
+
+describe('enqueue edge cases', () => {
+  it('reports persisted=false when storage is blocked', () => {
+    const s = safeStorage(fakeWindow({ throwOnSet: true }))
+    const res = enqueue(s, 'r', step(1, 't1'))
+    expect(res.persisted).toBe(false)
+    expect(res.queue).toHaveLength(1)
+  })
+
+  it('stamps client_updated_at when missing so a new entry replaces an older one', () => {
+    const s = safeStorage(fakeWindow())
+    enqueue(s, 'r', step(1, '2020-01-01T00:00:00Z', { note: 'old' }))
+    const { queue } = enqueue(s, 'r', { ...step(1, undefined, { note: 'new' }), client_updated_at: undefined })
+    expect(queue[0].note).toBe('new')
+    expect(queue[0].client_updated_at).toBeTruthy()
   })
 })
 
@@ -105,6 +123,20 @@ describe('drainQueue', () => {
     await drainQueue(s, 'r', async e => { sent.push(e.kind); return e.kind === 'step' ? { error: { message: 'x' } } : { error: null } })
     expect(sent).toEqual(['step'])
     expect(readQueue(s, 'r').map(e => e.kind).sort()).toEqual(['finish', 'step'])
+  })
+
+  it('does not send finish if a step was queued while sending', async () => {
+    const s = safeStorage(fakeWindow())
+    enqueue(s, 'r', step(3, 't3'))
+    enqueue(s, 'r', finish)
+    const sent = []
+    await drainQueue(s, 'r', async e => {
+      sent.push(e.kind === 'finish' ? 'finish' : e.step_no)
+      if (e.step_no === 3) enqueue(s, 'r', step(5, 't5'))
+      return { error: null }
+    })
+    expect(sent).toEqual([3])
+    expect(readQueue(s, 'r').map(e => (e.kind === 'finish' ? 'finish' : String(e.step_no))).sort()).toEqual(['5', 'finish'])
   })
 
   it('entry replaced during send is not removed', async () => {

@@ -67,14 +67,17 @@ function writeQueue(storage, runId, queue) {
   return storage.set(queueKey(runId), JSON.stringify(queue))
 }
 
+// Returns { queue, persisted }. persisted=false means the phone could NOT keep the entry
+// (storage blocked or full) - the caller must send it directly and show the result.
 export function enqueue(storage, runId, entry) {
+  const stamped = entry.client_updated_at ? entry : { ...entry, client_updated_at: new Date().toISOString() }
   const queue = readQueue(storage, runId)
-  const key = entryKey(entry)
+  const key = entryKey(stamped)
   const idx = queue.findIndex(e => entryKey(e) === key)
-  if (idx === -1) queue.push(entry)
-  else if (!isNewer(queue[idx].client_updated_at, entry.client_updated_at)) queue[idx] = entry
-  writeQueue(storage, runId, queue)
-  return queue
+  if (idx === -1) queue.push(stamped)
+  else if (!isNewer(queue[idx].client_updated_at, stamped.client_updated_at)) queue[idx] = stamped
+  const persisted = writeQueue(storage, runId, queue)
+  return { queue, persisted }
 }
 
 function removeIfUnchanged(storage, runId, sent) {
@@ -105,8 +108,10 @@ export async function drainQueue(storage, runId, send) {
   }
 
   for (const entry of steps) await trySend(entry)
-  // Finishing only after every step reached the server keeps the run's record complete.
-  if (finish && failed.length === 0) await trySend(finish)
+  // Finish only once every step has reached the server - re-read, since a tick may have
+  // been queued while the steps above were in flight.
+  const stepsStillQueued = readQueue(storage, runId).some(e => e.kind === 'step')
+  if (finish && failed.length === 0 && !stepsStillQueued) await trySend(finish)
 
   return { sent, failed, remaining: readQueue(storage, runId) }
 }

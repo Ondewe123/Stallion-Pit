@@ -47,7 +47,7 @@ export function findByExternalKey(externalKey) {
   return wrap(async () => {
     const { data, error } = await supabase
       .from('procedures')
-      .select('id, status, procedure_steps(step_no, edited_at)')
+      .select('id, status, vehicle_id, procedure_steps(step_no, edited_at)')
       .eq('external_key', externalKey)
       .maybeSingle()
     return { data, error }
@@ -114,6 +114,10 @@ export function setProcedureStatus(id, status) {
 
 export function deleteProcedure(id) {
   return wrap(async () => {
+    const { count, error: countError } = await supabase.from('procedure_runs')
+      .select('id', { count: 'exact', head: true }).eq('procedure_id', id)
+    if (countError) return { data: null, error: countError }
+    if (count > 0) return { data: null, error: { message: 'This procedure has runs, so it cannot be deleted.' } }
     const { error } = await supabase.from('procedures').delete().eq('id', id)
     return { data: null, error }
   })
@@ -186,6 +190,8 @@ export function sendQueueEntry(runId, entry) {
       })
       .eq('run_id', runId)
       .eq('step_no', entry.step_no)
+      // Newest wins on the server too: never overwrite a row changed later (e.g. from another device).
+      .or(`client_updated_at.is.null,client_updated_at.lte.${entry.client_updated_at}`)
     return { data: null, error }
   })
 }
