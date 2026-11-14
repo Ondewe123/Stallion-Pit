@@ -47,7 +47,7 @@ function ImportPreview({ plan, onConfirm, onCancel, busy }) {
       )}
       <div className="form-actions">
         <button className="btn-secondary" onClick={onCancel} disabled={busy}>Cancel</button>
-        <button className="btn-primary" onClick={onConfirm} disabled={busy}>{busy ? 'Saving…' : plan.isReimport ? 'Replace procedure' : 'Import'}</button>
+        <button className="btn-primary proc-btn-inline" onClick={onConfirm} disabled={busy}>{busy ? 'Saving…' : plan.isReimport ? 'Replace procedure' : 'Import'}</button>
       </div>
     </div>
   )
@@ -84,7 +84,7 @@ function StepEditor({ step, onSave, onCancel }) {
       </div>
       <div className="form-actions">
         <button className="btn-secondary" onClick={onCancel} disabled={busy}>Cancel</button>
-        <button className="btn-primary" onClick={save} disabled={busy || !text.trim()}>{busy ? 'Saving…' : 'Save step'}</button>
+        <button className="btn-primary proc-btn-inline" onClick={save} disabled={busy || !text.trim()}>{busy ? 'Saving…' : 'Save step'}</button>
       </div>
     </div>
   )
@@ -152,8 +152,8 @@ function ProcedureDetail({ id, snagContext, onBack, onUse, onChanged, starting }
           <SourceBadges sources={proc.sources} />
           <span className={`badge ${proc.status === 'checked' ? 'badge-green' : 'badge-amber'}`}>{proc.status}</span>
         </div>
-        {proc.summary && <p className="page-sub">{proc.summary}</p>}
-        {proc.ipc_catalog_group && <p className="page-sub">IPC group {proc.ipc_catalog_group}{proc.ipc_subgroup ? `/${proc.ipc_subgroup}` : ''} — see the IPC page</p>}
+        {proc.summary && <p className="proc-summary">{proc.summary}</p>}
+        {proc.ipc_catalog_group && <p className="proc-source">IPC group {proc.ipc_catalog_group}{proc.ipc_subgroup ? `/${proc.ipc_subgroup}` : ''} — see the IPC page</p>}
         <div className="row-actions" style={{ marginTop: 8 }}>
           {snagContext && <button className="btn-primary proc-btn-inline" disabled={starting} onClick={() => onUse(proc)}>{starting ? 'Starting…' : `Use on “${snagContext.title}”`}</button>}
           <button className="row-btn" onClick={markChecked} disabled={busy}>{proc.status === 'checked' ? 'Mark as draft' : 'Mark checked against source'}</button>

@@ -1295,6 +1295,7 @@ input::placeholder { color: var(--text-faint); }
 .proc-block { margin-bottom: 14px; }
 .proc-header { margin: 12px 0 16px; }
 .proc-header h3 { color: var(--text-strong); margin-bottom: 6px; }
+.proc-summary { color: var(--text); margin: 8px 0 4px; line-height: 1.5; }
 .proc-preview { margin-bottom: 16px; border-color: var(--accent-dim); }
 .proc-preview-list { margin: 6px 0 6px 18px; line-height: 1.6; }
 .proc-warning { background: var(--warning-soft); border: 1px solid var(--warning-border); color: var(--warning-strong); border-radius: 6px; padding: 10px 12px; margin: 10px 0; font-size: 13px; }
