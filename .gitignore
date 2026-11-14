@@ -46,3 +46,6 @@ Data/
 IPC/*-combined-*.csv
 IPC/*-missing-*.csv
 IPC/*-missing-*.json
+
+# Copyrighted workshop manuals (Haynes photos, WIS extracts) — private, never commit
+Manuals/
