@@ -1,0 +1,242 @@
+// Supabase calls for the procedures library. Every function returns { data, error } and
+// never throws, so pages can show the real error. RLS scopes everything to the owner.
+
+import { supabase } from '../supabase'
+
+const wrap = async fn => {
+  try {
+    return await fn()
+  } catch (error) {
+    return { data: null, error }
+  }
+}
+
+export function listProcedures(vehicleId) {
+  return wrap(async () => {
+    const { data, error } = await supabase
+      .from('procedures')
+      .select('id, job_key, external_key, title, system, status, sources, updated_at, procedure_steps(step_no, verify), procedure_runs(id, status)')
+      .eq('vehicle_id', vehicleId)
+      .order('title')
+    if (error) return { data: null, error }
+    const rows = (data || []).map(p => ({
+      ...p,
+      stepCount: (p.procedure_steps || []).length,
+      verifyCount: (p.procedure_steps || []).filter(s => s.verify).length,
+      runCount: (p.procedure_runs || []).length,
+      openRunCount: (p.procedure_runs || []).filter(r => r.status === 'in_progress' || r.status === 'planned').length,
+    }))
+    return { data: rows, error: null }
+  })
+}
+
+export function getProcedure(id) {
+  return wrap(async () => {
+    const { data, error } = await supabase
+      .from('procedures')
+      .select('*, procedure_steps(*), procedure_parts(*, ipc_parts(id, part_number, name, catalog_group, subgroup, diagram_title))')
+      .eq('id', id)
+      .single()
+    if (error) return { data: null, error }
+    data.procedure_steps = (data.procedure_steps || []).sort((a, b) => a.step_no - b.step_no)
+    return { data, error: null }
+  })
+}
+
+export function findByExternalKey(externalKey) {
+  return wrap(async () => {
+    const { data, error } = await supabase
+      .from('procedures')
+      .select('id, status, procedure_steps(step_no, edited_at)')
+      .eq('external_key', externalKey)
+      .maybeSingle()
+    return { data, error }
+  })
+}
+
+// Writes a planImport() result. Re-import (same external_key) updates the header and
+// replaces steps and parts; runs keep their own snapshots so they are untouched.
+export function applyImport(plan) {
+  return wrap(async () => {
+    const existing = await findByExternalKey(plan.procedureRow.external_key)
+    if (existing.error) return existing
+    const now = new Date().toISOString()
+    let procedureId
+    if (existing.data) {
+      procedureId = existing.data.id
+      const { error } = await supabase.from('procedures')
+        .update({ ...plan.procedureRow, imported_at: now, updated_at: now })
+        .eq('id', procedureId)
+      if (error) return { data: null, error }
+    } else {
+      const { data, error } = await supabase.from('procedures')
+        .insert([{ ...plan.procedureRow, imported_at: now, updated_at: now }])
+        .select('id')
+        .single()
+      if (error) return { data: null, error }
+      procedureId = data.id
+    }
+    const partial = msg => ({ data: { id: procedureId }, error: { message: `${msg} — import partly saved; re-import the same file to finish.` } })
+    const delSteps = await supabase.from('procedure_steps').delete().eq('procedure_id', procedureId)
+    if (delSteps.error) return partial(delSteps.error.message)
+    const delParts = await supabase.from('procedure_parts').delete().eq('procedure_id', procedureId)
+    if (delParts.error) return partial(delParts.error.message)
+    if (plan.stepRows.length) {
+      const { error } = await supabase.from('procedure_steps').insert(plan.stepRows.map(s => ({ ...s, procedure_id: procedureId })))
+      if (error) return partial(error.message)
+    }
+    if (plan.partRows.length) {
+      const { error } = await supabase.from('procedure_parts').insert(plan.partRows.map(p => ({ ...p, procedure_id: procedureId })))
+      if (error) return partial(error.message)
+    }
+    return { data: { id: procedureId }, error: null }
+  })
+}
+
+const STEP_EDITABLE = ['text', 'caution', 'torque_nm', 'verify']
+
+export function updateStep(stepId, patch) {
+  return wrap(async () => {
+    const clean = {}
+    for (const k of STEP_EDITABLE) if (k in patch) clean[k] = patch[k]
+    clean.edited_at = new Date().toISOString()
+    const { data, error } = await supabase.from('procedure_steps').update(clean).eq('id', stepId).select('*').single()
+    return { data, error }
+  })
+}
+
+export function setProcedureStatus(id, status) {
+  return wrap(async () => {
+    const { error } = await supabase.from('procedures').update({ status }).eq('id', id)
+    return { data: null, error }
+  })
+}
+
+export function deleteProcedure(id) {
+  return wrap(async () => {
+    const { error } = await supabase.from('procedures').delete().eq('id', id)
+    return { data: null, error }
+  })
+}
+
+export function startRun({ procedure, steps, snagId, workOrderId, vehicleId }) {
+  return wrap(async () => {
+    const { data: run, error } = await supabase.from('procedure_runs').insert([{
+      procedure_id: procedure.id,
+      vehicle_id: vehicleId,
+      snag_id: snagId || null,
+      work_order_id: workOrderId || null,
+      status: 'in_progress',
+      started_at: new Date().toISOString(),
+      procedure_updated_at: procedure.updated_at,
+    }]).select('id').single()
+    if (error) return { data: null, error }
+    const rows = steps.map(s => ({
+      run_id: run.id,
+      step_no: s.step_no,
+      step_text_snapshot: s.text,
+      phase_snapshot: s.phase,
+    }))
+    const { error: stepsError } = await supabase.from('procedure_run_steps').insert(rows)
+    if (stepsError) {
+      await supabase.from('procedure_runs').delete().eq('id', run.id)
+      return { data: null, error: stepsError }
+    }
+    return { data: { id: run.id }, error: null }
+  })
+}
+
+export function getRun(runId) {
+  return wrap(async () => {
+    const { data, error } = await supabase
+      .from('procedure_runs')
+      .select('*, procedure_run_steps(*), procedures(id, title, updated_at, sources), snags(id, title)')
+      .eq('id', runId)
+      .single()
+    if (error) return { data: null, error }
+    data.procedure_run_steps = (data.procedure_run_steps || []).sort((a, b) => a.step_no - b.step_no)
+    return { data, error: null }
+  })
+}
+
+// Full step snapshot for the runner (live procedure detail: cautions, torques, sources).
+export function getProcedureSteps(procedureId) {
+  return wrap(async () => {
+    const { data, error } = await supabase.from('procedure_steps').select('*').eq('procedure_id', procedureId).order('step_no')
+    return { data, error }
+  })
+}
+
+// Sends one queued entry. Steps upsert on (run_id, step_no) so a resend is harmless.
+export function sendQueueEntry(runId, entry) {
+  return wrap(async () => {
+    if (entry.kind === 'finish') {
+      const { error } = await supabase.from('procedure_runs')
+        .update({ status: entry.status, finished_at: entry.finished_at, outcome_note: entry.outcome_note })
+        .eq('id', runId)
+      return { data: null, error }
+    }
+    const { error } = await supabase.from('procedure_run_steps')
+      .update({
+        done_at: entry.done_at,
+        skipped: entry.skipped,
+        measured_value: entry.measured_value,
+        note: entry.note,
+        client_updated_at: entry.client_updated_at,
+      })
+      .eq('run_id', runId)
+      .eq('step_no', entry.step_no)
+    return { data: null, error }
+  })
+}
+
+export function deleteRun(runId) {
+  return wrap(async () => {
+    const { error } = await supabase.from('procedure_runs').delete().eq('id', runId)
+    return { data: null, error }
+  })
+}
+
+export function addPartToSnag(snagId, ipcPartId, quantity) {
+  return wrap(async () => {
+    const { error } = await supabase.from('snag_ipc_parts')
+      .insert([{ snag_id: snagId, ipc_part_id: ipcPartId, quantity_needed: quantity || 1 }])
+    if (error && error.code === '23505') return { data: null, error: null } // already linked
+    return { data: null, error }
+  })
+}
+
+export function listRunsForSnags(snagIds) {
+  return wrap(async () => {
+    if (!snagIds.length) return { data: [], error: null }
+    const { data, error } = await supabase
+      .from('procedure_runs')
+      .select('id, snag_id, status, procedures(title), procedure_run_steps(done_at, skipped)')
+      .in('snag_id', snagIds)
+      .order('created_at', { ascending: false })
+    return { data, error }
+  })
+}
+
+// IPC rows for just the part numbers a file mentions, on that vehicle's catalogue(s).
+export function loadIpcPartsForNumbers(vehicleId, partNumbers) {
+  return wrap(async () => {
+    const nums = [...new Set(partNumbers.map(n => n.replace(/\s+/g, '').toUpperCase()).filter(Boolean))]
+    if (!nums.length) return { data: [], error: null }
+    const { data: cats, error: catError } = await supabase.from('ipc_catalogs').select('id').eq('vehicle_id', vehicleId)
+    if (catError) return { data: null, error: catError }
+    if (!cats?.length) return { data: [], error: null }
+    const { data, error } = await supabase.from('ipc_parts')
+      .select('id, part_number, name, catalog_group, subgroup')
+      .in('catalog_id', cats.map(c => c.id))
+      .in('part_number', nums)
+    return { data, error }
+  })
+}
+
+export function listVehiclesWithVin() {
+  return wrap(async () => {
+    const { data, error } = await supabase.from('vehicles').select('id, name, make, model, vin')
+    return { data, error }
+  })
+}
