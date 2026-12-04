@@ -1,10 +1,11 @@
 // Set (or create) a Supabase Auth user's password — admin helper.
 //
 // Run (PowerShell, from project root):
-//   $env:NODE_OPTIONS="--use-system-ca"; node scripts/set-password.mjs
+//   $env:NODE_OPTIONS="--use-system-ca"; $env:NEW_PASSWORD="<new password>"; node scripts/set-password.mjs
 //   $env:NODE_OPTIONS="--use-system-ca"; node scripts/set-password.mjs someone@example.com MyPass123
 //
-// Defaults: email = chris.odeny@gmail.com, password = Test123
+// Defaults: email = chris.odeny@gmail.com. Password has NO default: pass it as the
+// 2nd argument or set NEW_PASSWORD. Never put a real password in this file.
 //
 // Reads:
 //   VITE_SUPABASE_URL          from .env        (already present)
@@ -30,10 +31,12 @@ const url = env.VITE_SUPABASE_URL
 const serviceKey = env.SUPABASE_SERVICE_ROLE_KEY
 
 const email = (process.argv[2] || 'chris.odeny@gmail.com').trim()
-const password = (process.argv[3] || 'Test123').trim()
+const password = (process.argv[3] || env.NEW_PASSWORD || process.env.NEW_PASSWORD || '').trim()
 
 function fail(msg) { console.error('\n✗ ' + msg + '\n'); process.exit(1) }
 
+if (!password) fail('No password given. Pass it as the 2nd argument or set NEW_PASSWORD (env or .env.local).')
+if (password.length < 8) fail('Password too short: use at least 8 characters.')
 if (!url) fail('Missing VITE_SUPABASE_URL in .env')
 if (!serviceKey || serviceKey.includes('PASTE') || serviceKey.length < 20) {
   fail('Missing SUPABASE_SERVICE_ROLE_KEY in .env.local.\n' +
@@ -69,4 +72,4 @@ if (found) {
   console.log(`✓ No existing user — created ${email} (id ${data.user.id}), auto-confirmed.`)
 }
 
-console.log(`\nYou can now log in with:\n  email:    ${email}\n  password: ${password}\n`)
+console.log(`\nYou can now log in as ${email} with the password you supplied.\n`)
