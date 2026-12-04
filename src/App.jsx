@@ -20,6 +20,8 @@ import Backup from './pages/Backup'
 import Feedback from './pages/Feedback'
 import Ipc from './pages/Ipc'
 import RoutePlanner from './pages/RoutePlanner'
+import Procedures from './pages/Procedures'
+import ProcedureRun from './pages/ProcedureRun'
 
 function PrivateRoute({ children }) {
   const { user, loading } = useAuth()
@@ -60,6 +62,8 @@ function AppRoutes() {
         <Route path="backup" element={<Backup />} />
         <Route path="feedback" element={<Feedback />} />
         <Route path="routes" element={<RoutePlanner />} />
+        <Route path="procedures" element={<Procedures />} />
+        <Route path="procedures/run/:runId" element={<ProcedureRun />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

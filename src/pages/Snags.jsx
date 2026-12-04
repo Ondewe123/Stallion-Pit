@@ -5,6 +5,11 @@ import { supabase } from '../lib/supabase'
 import { fetchAllRows } from '../lib/supabase/fetchAllRows'
 import { filterByVehicleOptions } from '../lib/ipc/optionCodes'
 import { formatGbp, formatKes, linkPriceSnapshots, priceSnapshotKey } from '../lib/priceOptions/snapshots'
+import { localToday } from '../lib/dates'
+import { listRunsForSnags } from '../lib/procedures/api'
+import { readQueue, safeStorage } from '../lib/procedures/tickQueue'
+
+const procStorage = safeStorage(typeof window !== 'undefined' ? window : undefined)
 import {
   addSelectedIpcPart,
   collapseSupersededIpcParts,
@@ -30,7 +35,6 @@ const SAFETY_BADGE = { 'Unsafe to drive': 'badge-red', 'Affects safety': 'badge-
 const SAFETY_CRITICAL = ['Affects safety', 'Unsafe to drive']
 
 const EMPTY_FORM = {
-  reported_at: new Date().toISOString().split('T')[0],
   title: '',
   description: '',
   severity: 'Medium',
@@ -152,7 +156,7 @@ function SnagForm({
   onRefreshPrices,
   priceLoadingKey = '',
 }) {
-  const [form, setForm] = useState({ ...EMPTY_FORM, ...initial, conditions: initial.conditions || [] })
+  const [form, setForm] = useState({ ...EMPTY_FORM, reported_at: localToday(), ...initial, conditions: initial.conditions || [] })
   const [selectedIpcParts, setSelectedIpcParts] = useState(initial.ipcParts || [])
   const [priceInputs, setPriceInputs] = useState({})
   const [ipcQuery, setIpcQuery] = useState('')
@@ -567,6 +571,7 @@ export default function Snags() {
   const [selected, setSelected] = useState(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState(null)
+  const [listError, setListError] = useState(null) // list-view actions (delete / mark done)
   const [deleteConfirm, setDeleteConfirm] = useState(null)
   const [ipcParts, setIpcParts] = useState([])
   const [ipcLoading, setIpcLoading] = useState(false)
@@ -603,6 +608,20 @@ export default function Snags() {
   }, [activeVehicle])
 
   useEffect(() => { fetchLogs() }, [fetchLogs])
+
+  const [runsBySnag, setRunsBySnag] = useState({})
+  useEffect(() => {
+    const ids = logs.map(l => l.id).filter(Boolean)
+    let cancelled = false
+    listRunsForSnags(ids).then(({ data, error }) => {
+      if (cancelled) return
+      if (error) { setListError(`Could not load procedure runs: ${error.message || error}`); return }
+      const map = {}
+      for (const r of data || []) (map[r.snag_id] ||= []).push(r)
+      setRunsBySnag(map)
+    })
+    return () => { cancelled = true }
+  }, [logs])
 
   const fetchIpcParts = useCallback(async () => {
     if (!activeVehicle) return
@@ -676,16 +695,20 @@ export default function Snags() {
   }
 
   const handleDelete = async (id) => {
-    await supabase.from('snags').delete().eq('id', id)
+    setListError(null)
+    const { error: e } = await supabase.from('snags').delete().eq('id', id)
     setDeleteConfirm(null)
+    if (e) setListError('Could not delete snag: ' + e.message)
     await fetchLogs()
   }
 
   const handleMarkFixed = async (snag) => {
-    const today = new Date().toISOString().split('T')[0]
-    await supabase.from('snags')
+    const today = localToday()
+    setListError(null)
+    const { error: e } = await supabase.from('snags')
       .update({ status: 'Resolved', resolved_at: snag.resolved_at || today })
       .eq('id', snag.id)
+    if (e) setListError('Could not mark snag fixed: ' + e.message)
     await fetchLogs()
   }
 
@@ -789,6 +812,7 @@ export default function Snags() {
           + Log Snag
         </button>
       </div>
+      {listError && <div className="form-error">{listError}</div>}
 
       {logs.length > 0 && (
         <div className="fuel-stats-grid">
@@ -854,6 +878,18 @@ export default function Snags() {
                     {log.resolved_at && (
                       <div style={{ color: 'var(--text-faint)', fontSize: 11 }}>resolved {log.resolved_at}</div>
                     )}
+                    {(runsBySnag[log.id] || []).map(r => {
+                      const steps = r.procedure_run_steps || []
+                      const ticked = steps.filter(s => s.done_at || s.skipped).length
+                      const waiting = readQueue(procStorage, r.id).length
+                      return (
+                        <div key={r.id} style={{ marginTop: 3 }}>
+                          <button className="row-btn" onClick={() => navigate(`/procedures/run/${r.id}`)}>
+                            📘 {r.procedures?.title || 'Procedure'} {ticked}/{steps.length}{r.status === 'done' ? ' ✓' : ''}{waiting ? ` · ⏳ ${waiting} on this phone` : ''}
+                          </button>
+                        </div>
+                      )
+                    })}
                     {(log.snag_ipc_parts || []).length > 0 && (
                       <div style={{ color: 'var(--text-faint)', fontSize: 11, marginTop: 3 }}>
                         IPC: {(log.snag_ipc_parts || []).map(link => {
@@ -907,6 +943,11 @@ export default function Snags() {
                             },
                           },
                         })}>→ Job</button>
+                      )}
+                      {ACTIVE_STATUSES.includes(log.status) && (
+                        <button className="row-btn" onClick={() => navigate('/procedures', {
+                          state: { startForSnag: { id: log.id, title: log.title, workOrderId: log.work_order_id || null, vehicleId: log.vehicle_id } },
+                        })}>→ Procedure</button>
                       )}
                       <button className="row-btn" onClick={() => { setSelected(log); setView('edit') }}>Edit</button>
                       {deleteConfirm === log.id ? (

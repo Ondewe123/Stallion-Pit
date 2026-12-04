@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { useVehicle } from '../contexts/VehicleContext'
 import { supabase } from '../lib/supabase'
 import { DUE_SOON_KM, DUE_SOON_DAYS, addMonths, evaluate, computeNextDue, byUrgency } from '../lib/calc/maintenance'
+import { localToday } from '../lib/dates'
 
 const PRIORITY = { 1: { label: 'Critical', badge: 'badge-red' }, 2: { label: 'High', badge: 'badge-amber' }, 3: { label: 'Normal', badge: 'badge-gold' }, 4: { label: 'Low', badge: 'badge' } }
 const DIFF_BADGE = { Easy: 'badge-green', Moderate: 'badge-gold', Hard: 'badge-amber', Pro: 'badge-red' }
@@ -165,6 +166,7 @@ export default function Maintenance() {
   const [selected, setSelected] = useState(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState(null)
+  const [listError, setListError] = useState(null) // list-view actions (delete / mark done)
   const [deleteConfirm, setDeleteConfirm] = useState(null)
 
   const fetchData = useCallback(async () => {
@@ -207,17 +209,21 @@ export default function Maintenance() {
   }
 
   const handleDelete = async (id) => {
-    await supabase.from('maintenance_schedules').delete().eq('id', id)
+    setListError(null)
+    const { error: e } = await supabase.from('maintenance_schedules').delete().eq('id', id)
     setDeleteConfirm(null)
+    if (e) setListError('Could not delete item: ' + e.message)
     await fetchData()
   }
 
   const handleMarkDone = async (item) => {
-    const today = new Date().toISOString().split('T')[0]
+    const today = localToday()
     const patch = { last_done_odometer: currentOdo || item.last_done_odometer, last_done_date: today }
     if (item.distance_interval_km && currentOdo) patch.next_due_odometer = currentOdo + Number(item.distance_interval_km)
     if (item.time_interval_months) patch.next_due_date = addMonths(today, item.time_interval_months)
-    await supabase.from('maintenance_schedules').update(patch).eq('id', item.id)
+    setListError(null)
+    const { error: e } = await supabase.from('maintenance_schedules').update(patch).eq('id', item.id)
+    if (e) setListError('Could not mark ' + item.item + ' done: ' + e.message)
     await fetchData()
   }
 
@@ -283,6 +289,7 @@ export default function Maintenance() {
           </button>
         </div>
       </div>
+      {listError && <div className="form-error">{listError}</div>}
 
       {items.length > 0 && (
         <div className="fuel-stats-grid">

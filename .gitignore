@@ -51,3 +51,6 @@ IPC/*-missing-*.json
 
 # Generated UI review captures
 artifacts/ui/
+
+# Copyrighted workshop manuals (Haynes photos, WIS extracts) — private, never commit
+Manuals/

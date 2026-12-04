@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { buildClosePlan } from './workorders'
+import { buildClosePlan, matchExistingPart } from './workorders'
 
 const baseWO = {
   id: 'wo-1', vehicle_id: 'veh-1', title: 'Major service', status: 'In Progress',
@@ -87,5 +87,44 @@ describe('buildClosePlan', () => {
     expect(plan.scheduleUpdates).toEqual([])
     expect(plan.snagUpdates).toEqual([])
     expect(plan.serviceLog).toBeTruthy()
+  })
+})
+
+describe('buildClosePlan — re-running after a failed close', () => {
+  it('reuses an already-recorded service log, still carrying the current header values', () => {
+    const plan = buildClosePlan({ ...baseWO, service_log_id: 'sl-1', labour_cost_kes: 5000 }, [], [], [], null)
+    expect(plan.serviceLogId).toBe('sl-1')
+    expect(plan.serviceLog.total_cost_kes).toBe(5000)
+  })
+
+  it('writes the service log when none exists yet', () => {
+    const plan = buildClosePlan(baseWO, [], [], [], null)
+    expect(plan.serviceLog).not.toBeNull()
+    expect(plan.serviceLogId).toBeNull()
+  })
+
+  it('skips fitted parts already copied to the parts table on an earlier attempt', () => {
+    const parts = [
+      { id: 'p1', part_name: 'Oil filter', status: 'Fitted', parts_id: 'part-9' },
+      { id: 'p2', part_name: 'Air filter', status: 'Fitted', parts_id: null },
+    ]
+    const plan = buildClosePlan(baseWO, parts, [], [], null)
+    expect(plan.partsRows.map(r => r._woPartId)).toEqual(['p2'])
+  })
+})
+
+describe('matchExistingPart', () => {
+  const row = { work_order_id: 'wo-1', part_name: 'Oil filter', part_number: 'OF-1', quantity: 1 }
+  it('finds an orphan copy from an earlier attempt', () => {
+    const existing = [{ id: 'x', work_order_id: 'wo-1', part_name: 'Oil filter', part_number: 'OF-1', quantity: 1 }]
+    expect(matchExistingPart(row, existing)).toBe('x')
+  })
+  it('ignores parts already claimed by another work-order line', () => {
+    const existing = [{ id: 'x', work_order_id: 'wo-1', part_name: 'Oil filter', part_number: 'OF-1', quantity: 1 }]
+    expect(matchExistingPart(row, existing, new Set(['x']))).toBeNull()
+  })
+  it('does not match a different quantity or work order', () => {
+    expect(matchExistingPart(row, [{ id: 'a', work_order_id: 'wo-1', part_name: 'Oil filter', part_number: 'OF-1', quantity: 2 }])).toBeNull()
+    expect(matchExistingPart(row, [{ id: 'b', work_order_id: 'wo-2', part_name: 'Oil filter', part_number: 'OF-1', quantity: 1 }])).toBeNull()
   })
 })

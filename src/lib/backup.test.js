@@ -61,6 +61,20 @@ describe('orders', () => {
     expect(RESTORE_ORDER[0]).toBe('vehicles')
     expect(DELETE_ORDER[DELETE_ORDER.length - 1]).toBe('vehicles')
   })
+  it('restore order puts each procedure table after its parents', () => {
+    const at = t => RESTORE_ORDER.indexOf(t)
+    for (const t of ['procedures', 'procedure_steps', 'procedure_parts', 'procedure_runs', 'procedure_run_steps']) {
+      expect(BACKUP_TABLES).toContain(t)
+      expect(at(t)).toBeGreaterThan(-1)
+    }
+    expect(at('procedures')).toBeGreaterThan(at('vehicles'))
+    expect(at('procedure_steps')).toBeGreaterThan(at('procedures'))
+    expect(at('procedure_parts')).toBeGreaterThan(at('procedures'))
+    expect(at('procedure_runs')).toBeGreaterThan(at('procedures'))
+    expect(at('procedure_runs')).toBeGreaterThan(at('snags'))
+    expect(at('procedure_runs')).toBeGreaterThan(at('work_orders'))
+    expect(at('procedure_run_steps')).toBeGreaterThan(at('procedure_runs'))
+  })
   it('work_orders inserted before service_logs (so only service_log_id is deferred)', () => {
     expect(RESTORE_ORDER.indexOf('work_orders')).toBeLessThan(RESTORE_ORDER.indexOf('service_logs'))
   })
