@@ -204,3 +204,18 @@ describe('mergeServerAndQueue', () => {
     expect(rows[0].syncState).toBe('waiting')
   })
 })
+
+describe('isNetworkError', () => {
+  it('treats fetch failures and offline as network errors', async () => {
+    const { isNetworkError } = await import('./tickQueue.js')
+    expect(isNetworkError({ message: 'TypeError: Failed to fetch' }, true)).toBe(true)
+    expect(isNetworkError(new TypeError('Load failed'), true)).toBe(true)
+    expect(isNetworkError({ message: 'NetworkError when attempting to fetch resource.' }, true)).toBe(true)
+    expect(isNetworkError({ message: 'anything' }, false)).toBe(true)
+  })
+  it('keeps real server errors as errors', async () => {
+    const { isNetworkError } = await import('./tickQueue.js')
+    expect(isNetworkError({ message: 'new row violates row-level security policy', code: '42501' }, true)).toBe(false)
+    expect(isNetworkError(null, true)).toBe(false)
+  })
+})
