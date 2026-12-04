@@ -1313,6 +1313,8 @@ input::placeholder { color: var(--text-faint); }
 .proc-step:last-child { border-bottom: none; }
 .proc-step-no { flex: 0 0 28px; height: 28px; border-radius: 50%; background: var(--surface-2); color: var(--accent); display: flex; align-items: center; justify-content: center; font-family: var(--font-mono); font-size: 13px; }
 .proc-step-body { flex: 1; min-width: 0; }
+.proc-figure { margin: 8px 0 0; }
+.proc-figure img { display: block; max-width: 100%; height: auto; border: 1px solid var(--border, #ccc); border-radius: 4px; background: #fff; }
 .proc-step-editor { background: var(--surface-2); padding: 10px; border-radius: 6px; }
 
 .run-page { font-size: 17px; }

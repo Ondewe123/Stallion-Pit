@@ -4,7 +4,7 @@ import { useVehicle } from '../contexts/VehicleContext'
 import { normaliseVin, planImport } from '../lib/procedures/importPlan'
 import {
   addPartToSnag, applyImport, deleteProcedure, findByExternalKey, getProcedure, listProcedures,
-  listVehiclesWithVin, loadIpcPartsForNumbers, setProcedureStatus, startRun, updateStep,
+  getStepImageUrl, listVehiclesWithVin, loadIpcPartsForNumbers, setProcedureStatus, startRun, updateStep,
 } from '../lib/procedures/api'
 
 const SOURCE_BADGE = { haynes: 'badge-gold', wis: 'badge-green', other: 'badge' }
@@ -28,6 +28,28 @@ function SourceBadges({ sources }) {
       {s.kind === 'wis' ? 'WIS' : s.kind === 'haynes' ? 'Haynes' : 'Other'}
     </span>
   ))
+}
+
+// Manual figure for a step. The bucket is private, so we ask for a short-lived signed URL.
+function StepImage({ path, caption }) {
+  const [url, setUrl] = useState(null)
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    let live = true
+    getStepImageUrl(path).then(({ data, error }) => {
+      if (!live) return
+      if (error || !data?.signedUrl) setFailed(true); else setUrl(data.signedUrl)
+    })
+    return () => { live = false }
+  }, [path])
+  if (failed) return <div className="proc-source">Picture could not be loaded.</div>
+  if (!url) return <div className="proc-source">Loading picture…</div>
+  return (
+    <figure className="proc-figure">
+      <a href={url} target="_blank" rel="noreferrer"><img src={url} alt={caption || 'Manual figure'} loading="lazy" /></a>
+      {caption && <figcaption className="proc-source">{caption}</figcaption>}
+    </figure>
+  )
 }
 
 function ImportPreview({ plan, onConfirm, onCancel, busy }) {
@@ -225,6 +247,7 @@ function ProcedureDetail({ id, snagContext, onBack, onUse, onChanged, starting }
                     {s.branch_note && <div className="proc-branch">{s.branch_note}</div>}
                     <div>{s.text}</div>
                     {s.caution && <div className="proc-caution">⚠ {s.caution}</div>}
+                    {s.image_path && <StepImage path={s.image_path} caption={s.image_caption} />}
                     <div className="proc-meta">
                       {s.torque_nm != null && <span className="proc-torque">{Number(s.torque_nm)} Nm{s.torque_item ? ` · ${s.torque_item}` : ''}</span>}
                       {s.verify && <span className="badge badge-amber">verify</span>}

@@ -282,3 +282,10 @@ export function listVehiclesWithVin() {
     return { data, error }
   })
 }
+
+// Manual figures live in the private `manual-pages` bucket (third-party copyright, never in
+// the repo). Owner-only RLS; the page gets a short-lived signed URL.
+export const MANUAL_BUCKET = 'manual-pages'
+export function getStepImageUrl(path) {
+  return supabase.storage.from(MANUAL_BUCKET).createSignedUrl(path, 3600)
+}
