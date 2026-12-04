@@ -262,7 +262,7 @@ Charts:
 - Date `DD/MM/YYYY → ISO`; interval units normalized to months (years×12, weeks÷30.44, days÷30.44); `fuel_type` hardcoded `'Petrol'`; missing costs default 0.
 - **Default mode** writes `db/seed_golden.sql` (truncate-and-reinsert).
 - **`--apply`** writes **directly to the live Supabase DB**: logs in via anon key, clears data tables, batch-inserts (fuel in chunks of 200), computes `km_since_last` via SQL window function. `--maintenance` re-imports only schedules (matched by make/model/year).
-- ⚠️ **Security finding:** the `--apply` path contains **hardcoded login credentials** (`chris.odeny@gmail.com` / `Test123`). These are committed to the repo. **Flag for the auditor.**
+- ⚠️ **Security finding:** the `--apply` path contains **hardcoded login credentials** for `chris.odeny@gmail.com`. These were committed to the repo. **Flag for the auditor.** (Since fixed: the script now reads `IMPORT_EMAIL` / `IMPORT_PASSWORD` or CLI args, and the old password was scrubbed from current files on 2026-12-04. It remains in git history, so the password must be rotated.)
 
 ### 6.2 `scripts/set-password.mjs` — admin user provisioning
 - Uses **service_role** key read from **`.env.local` (gitignored)** — correctly kept out of git.
@@ -317,4 +317,4 @@ npm run dev      # http://localhost:5173 (strict), LAN-exposed
 npm run build    # production build
 npm run lint     # eslint
 ```
-Login is email/password against the live Supabase project (no signup UI). Test account referenced in docs: `chris.odeny@gmail.com` / `Test123`. To reset data, run `db/seed_golden.sql` (golden state) or `db/reset_empty.sql` (blank) in the Supabase SQL editor.
+Login is email/password against the live Supabase project (no signup UI). Account: `chris.odeny@gmail.com`; the password is not stored in the repo. To reset data, run `db/seed_golden.sql` (golden state) or `db/reset_empty.sql` (blank) in the Supabase SQL editor.

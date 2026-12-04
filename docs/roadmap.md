@@ -67,4 +67,4 @@ Each module reuses the proven pattern in Fleet/FuelLog: per-vehicle Supabase tab
 - **Supabase project:** `Stallion Pit` org, ref `mwakgpzcqoalxtvqucki` (eu-west-1), created 2026-06-12.
   The old `.env` pointed at a ghost project (`smellxhfpjyjweledvco`) that never existed — that's why nothing
   connected. The live DB now has all 4 tables + RLS, created directly via the Supabase MCP. Login:
-  `chris.odeny@gmail.com` / `Test123`.
+  `chris.odeny@gmail.com` (password not stored in the repo).

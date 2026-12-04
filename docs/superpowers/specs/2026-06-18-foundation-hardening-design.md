@@ -129,8 +129,8 @@ code changes.
 
 ### 3.3 Remove hardcoded credentials
 
-`scripts/import-acar.mjs`: the `--apply` path currently hardcodes `chris.odeny@gmail.com` /
-`Test123`. Change to read, in priority order: CLI args → `IMPORT_EMAIL` / `IMPORT_PASSWORD` env
+`scripts/import-acar.mjs`: the `--apply` path currently hardcodes `chris.odeny@gmail.com` and
+a password. Change to read, in priority order: CLI args → `IMPORT_EMAIL` / `IMPORT_PASSWORD` env
 vars → fail with a clear error if absent. Mirrors the existing pattern in `set-password.mjs`.
 No default password in source.
 
