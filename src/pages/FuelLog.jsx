@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
 import {
   ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip,
 } from 'recharts'
@@ -345,7 +346,13 @@ export default function FuelLog() {
   const { activeVehicle } = useVehicle()
   const [logs, setLogs] = useState([])
   const [loading, setLoading] = useState(true)
-  const [view, setView] = useState('list')   // list | add | edit
+  const location = useLocation()
+  const [view, setView] = useState(() => (location.state?.add ? 'add' : 'list'))   // list | add | edit
+  const navigate = useNavigate()
+  // Opened from the dashboard's Log fuel button: drop the one-shot flag so a reload shows the list.
+  useEffect(() => {
+    if (location.state?.add) navigate(location.pathname, { replace: true, state: null })
+  }, [location.state, location.pathname, navigate])
   const [selected, setSelected] = useState(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState(null)

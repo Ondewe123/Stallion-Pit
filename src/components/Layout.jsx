@@ -9,26 +9,28 @@ import FeedbackButton from './Feedback/FeedbackButton'
 import VehicleSelector from './VehicleSelector'
 
 const NAV_ITEMS = [
-  { path: '/',            label: 'Dashboard', short: 'Home',     icon: '◈' },
+  { path: '/',            label: 'Dashboard', short: 'Home',     icon: '◈', mobileTab: true },
   { path: '/fleet',       label: 'Fleet',     short: 'Fleet',    icon: '🚗' },
-  { path: '/fuel',        label: 'Fuel Log',  short: 'Fuel',     icon: '⛽' },
+  { path: '/fuel',        label: 'Fuel Log',  short: 'Fuel',     icon: '⛽', mobileTab: true },
   { path: '/service',     label: 'Service',   short: 'Service',  icon: '🔧' },
-  { path: '/parts',       label: 'Parts',     short: 'Parts',    icon: '📦' },
-  { path: '/ipc',         label: 'IPC',       short: 'IPC',      icon: '▦', desktopOnly: true },
+  { path: '/parts',       label: 'Parts',     short: 'Parts',    icon: '📦', mobileTab: true },
+  { path: '/ipc',         label: 'IPC',       short: 'IPC',      icon: '▦' },
   { path: '/maintenance', label: 'Schedule',  short: 'Schedule', icon: '📅' },
-  { path: '/templates',   label: 'Templates', short: 'Tpl',      icon: '📋', desktopOnly: true },
-  { path: '/work-orders', label: 'Work Orders', short: 'Jobs',   icon: '🛠️', desktopOnly: true },
-  { path: '/procedures',  label: 'Procedures', short: 'Proc',   icon: '📘', desktopOnly: true },
-  { path: '/snags',       label: 'Snags',     short: 'Snags',    icon: '⚠️'  },
-  { path: '/dtc',         label: 'DTC Log',   short: 'DTC',      icon: '🩺', desktopOnly: true },
-  { path: '/documents',   label: 'Documents', short: 'Docs',     icon: '📄', desktopOnly: true },
+  { path: '/templates',   label: 'Templates', short: 'Tpl',      icon: '📋' },
+  { path: '/work-orders', label: 'Work Orders', short: 'Jobs',   icon: '🛠️' },
+  { path: '/procedures',  label: 'Procedures', short: 'Proc',   icon: '📘', mobileTab: true },
+  { path: '/snags',       label: 'Snags',     short: 'Snags',    icon: '⚠️', mobileTab: true },
+  { path: '/dtc',         label: 'DTC Log',   short: 'DTC',      icon: '🩺' },
+  { path: '/documents',   label: 'Documents', short: 'Docs',     icon: '📄' },
   { path: '/analysis',    label: 'Analysis',  short: 'Stats',    icon: '📊' },
   { path: '/routes',      label: 'Routes',    short: 'Routes',   icon: '🗺️' },
-  { path: '/backup',      label: 'Backup',    short: 'Backup',   icon: '💾', desktopOnly: true },
-  { path: '/feedback',    label: 'Feedback',  short: 'Bugs',     icon: '🐞', desktopOnly: true },
+  { path: '/backup',      label: 'Backup',    short: 'Backup',   icon: '💾' },
+  { path: '/feedback',    label: 'Feedback',  short: 'Bugs',     icon: '🐞' },
 ]
 
-const MORE_ITEMS = NAV_ITEMS.filter(i => i.desktopOnly)
+// Phone: five fixed tabs, everything else in the More sheet.
+const MOBILE_TABS = NAV_ITEMS.filter(i => i.mobileTab)
+const MORE_ITEMS = NAV_ITEMS.filter(i => !i.mobileTab)
 
 export default function Layout() {
   const { user, signOut } = useAuth()
@@ -91,6 +93,7 @@ export default function Layout() {
           <button className="btn-secondary" onClick={toggleTheme} title={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}>
             {collapsed ? (theme === 'dark' ? '☀️' : '🌙') : (theme === 'dark' ? '☀️ Light Mode' : '🌙 Dark Mode')}
           </button>
+          <FeedbackButton className="btn-secondary" label={collapsed ? '🐞' : '🐞 Report a bug'} />
           <button className="btn-signout" onClick={handleSignOut} title="Sign out">
             {collapsed ? '⏻' : 'Sign Out'}
           </button>
@@ -102,9 +105,7 @@ export default function Layout() {
         <span className="logo-text">STALLION <span className="logo-accent">PIT</span></span>
         <div className="mobile-topbar-right">
           <VehicleSelector />
-          <button className="btn-signout mobile-signout" onClick={toggleTheme} title="Toggle theme">
-            {theme === 'dark' ? '☀️' : '🌙'}
-          </button>
+          <FeedbackButton className="btn-signout mobile-signout" />
           <button className="btn-signout mobile-signout" onClick={handleSignOut} title="Sign out">⏻</button>
         </div>
       </header>
@@ -118,7 +119,7 @@ export default function Layout() {
         <>
           <div onClick={() => setMoreOpen(false)}
             style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', zIndex: 60 }} />
-          <div style={{ position: 'fixed', left: 0, right: 0, bottom: 64, zIndex: 61, background: '#161616', borderTop: '1px solid #2a2a2a', padding: 14, display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
+          <div style={{ position: 'fixed', left: 0, right: 0, bottom: 64, zIndex: 61, background: 'var(--surface)', borderTop: '1px solid var(--border)', padding: 14, display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
             {MORE_ITEMS.map(item => (
               <NavLink key={item.path} to={item.path} onClick={() => setMoreOpen(false)}
                 className={({ isActive }) => `nav-item ${isActive ? 'nav-item-active' : ''}`}
@@ -127,13 +128,19 @@ export default function Layout() {
                 <span className="nav-label">{item.label}</span>
               </NavLink>
             ))}
+            {/* Theme toggle lives here on phones so the top bar has room for the bug report button */}
+            <button type="button" className="nav-item" onClick={toggleTheme}
+              style={{ flexDirection: 'column', alignItems: 'center', textAlign: 'center', padding: '14px 6px', gap: 4, background: 'none', border: 'none', cursor: 'pointer' }}>
+              <span className="nav-icon" style={{ fontSize: 22 }}>{theme === 'dark' ? '☀️' : '🌙'}</span>
+              <span className="nav-label">{theme === 'dark' ? 'Light mode' : 'Dark mode'}</span>
+            </button>
           </div>
         </>
       )}
 
       {/* Mobile bottom tab bar */}
       <nav className="mobile-bottomnav">
-        {NAV_ITEMS.filter(item => !item.desktopOnly).map(item => (
+        {MOBILE_TABS.map(item => (
           <NavLink key={item.path} to={item.path} end={item.path === '/'} onClick={() => setMoreOpen(false)}
             className={({ isActive }) => `nav-item ${isActive ? 'nav-item-active' : ''}`}>
             <span className="nav-icon">{item.icon}</span>
@@ -147,7 +154,6 @@ export default function Layout() {
         </button>
       </nav>
 
-      <FeedbackButton />
     </div>
   )
 }

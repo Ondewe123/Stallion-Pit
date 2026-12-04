@@ -3,13 +3,15 @@ import { useNavigate } from 'react-router-dom'
 import { useVehicle } from '../contexts/VehicleContext'
 import { supabase } from '../lib/supabase'
 import { evaluate as evalMaint } from '../lib/calc/maintenance'
-import { correctedConsumption as consumption, fillRangeKm } from '../lib/calc/consumption'
+import { correctedConsumption as consumption } from '../lib/calc/consumption'
+import { sortSnagsBySeverity } from '../lib/calc/snags'
 import { kmThisMonth, avgKmPerMonth } from '../lib/calc/distance'
 import { fuelUsedByVehicle, fuelPeriods } from '../lib/calc/fuelUsage'
 import '../styles/dashboard.css'
 
 const kes = (n) => Number(n || 0).toLocaleString()
 const ACTIVE_SNAG = ['Open', 'In Progress']
+const SNAGS_SHOWN = 5
 
 export default function Dashboard() {
   const { vehicles, activeVehicle } = useVehicle()
@@ -88,10 +90,8 @@ export default function Dashboard() {
   const kmMonth = kmThisMonth(odoReadings)
   const avgKmMonth = avgKmPerMonth(odoReadings)
   const lkm = consumption(fuelDesc, 10)
-  const lastFill = fuelDesc[0]
-  const lastFillLitres = Number(lastFill?.volume_litres || 0)
-  const fillRange = fillRangeKm(lastFillLitres, lkm)
-  const openSnags = avSnags.filter(n => ACTIVE_SNAG.includes(n.status))
+  const openSnags = sortSnagsBySeverity(avSnags.filter(n => ACTIVE_SNAG.includes(n.status)))
+  const hiddenSnags = Math.max(0, openSnags.length - SNAGS_SHOWN)
   const overdue = avMaint.filter(m => m.status === 'overdue')
   const dueSoon = avMaint.filter(m => m.status === 'soon')
   const nextDue = [...avMaint]
@@ -109,12 +109,6 @@ export default function Dashboard() {
     d30: spend.fuel.d30 + spend.service.d30 + spend.parts.d30,
   }
 
-  const activity = [
-    ...fuelDesc.map(f => ({ date: f.logged_at, type: 'Fuel', cls: 'badge-amber', text: `${Number(f.volume_litres || 0).toFixed(1)} L · KES ${kes(f.total_cost_kes)}`, to: '/fuel' })),
-    ...avSvc.map(s => ({ date: s.serviced_at, type: 'Service', cls: 'badge-green', text: s.category, to: '/service' })),
-    ...avSnags.map(n => ({ date: n.reported_at, type: 'Snag', cls: 'badge-red', text: n.title, to: '/snags' })),
-    ...avParts.map(p => ({ date: p.purchased_at, type: 'Part', cls: 'badge-gold', text: p.part_name, to: '/parts' })),
-  ].filter(a => a.date).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 8)
 
   return (
     <div className="page dashboard-page">
@@ -123,6 +117,11 @@ export default function Dashboard() {
           <h2>Dashboard</h2>
           <p className="page-sub">Fleet overview and alerts</p>
         </div>
+        {av && (
+          <button className="btn-primary dashboard-log-fuel" onClick={() => navigate('/fuel', { state: { add: true } })}>
+            ⛽ Log fuel
+          </button>
+        )}
         <div className="dashboard-fleet-summary" aria-label="Fleet status">
           <div className="dashboard-fleet-stat">
             <span>Vehicles</span>
@@ -223,13 +222,20 @@ export default function Dashboard() {
                         <td className="mono">{m.remKm != null ? `in ${Math.round(m.remKm).toLocaleString()} km` : ''}</td>
                       </tr>
                     ))}
-                    {openSnags.slice(0, 5).map(n => (
+                    {openSnags.slice(0, SNAGS_SHOWN).map(n => (
                       <tr key={`n-${n.vehicle_id}-${n.title}`} onClick={() => navigate('/snags')}>
                         <td><span className={`badge ${n.severity === 'Critical' ? 'badge-red' : n.severity === 'High' ? 'badge-amber' : 'badge'}`}>{n.severity}</span></td>
                         <td className="primary">{n.title}</td>
                         <td className="mono">{n.status}</td>
                       </tr>
                     ))}
+                    {hiddenSnags > 0 && (
+                      <tr className="dashboard-more-row" onClick={() => navigate('/snags')}>
+                        <td></td>
+                        <td className="primary">See all {openSnags.length} open snags ({hiddenSnags} more) →</td>
+                        <td></td>
+                      </tr>
+                    )}
                   </tbody>
                 </table>
               </div>
@@ -246,11 +252,6 @@ export default function Dashboard() {
               <span>Consumption</span>
               <strong>{lkm ? lkm.toFixed(2) : '—'} <small>L/100km</small></strong>
               <small>last 10 fills</small>
-            </button>
-            <button className="dashboard-metric" onClick={() => navigate('/fuel')}>
-              <span>Last fill range</span>
-              <strong>{fillRange ? Math.round(fillRange).toLocaleString() : '—'} <small>km</small></strong>
-              <small>{fillRange ? `${lastFillLitres.toFixed(1)} L at last 10-fill avg` : 'needs a fill + economy'}</small>
             </button>
             <div className="dashboard-metric">
               <span>Spend · MTD</span>
@@ -301,10 +302,14 @@ export default function Dashboard() {
               <div className="dashboard-spend-list">
                 {[
                   { label: 'Fuel', s: spend.fuel },
-                  { label: 'Service', s: spend.service },
-                  { label: 'Parts', s: spend.parts },
-                  { label: 'Total', s: spendTotal },
-                ].map(({ label, s }) => (
+                  { label: 'Service', s: spend.service, hideIfZero: true },
+                  { label: 'Parts', s: spend.parts, hideIfZero: true },
+                  { label: 'Total', s: spendTotal, onlyWithOthers: true },
+                ].filter(({ s, hideIfZero, onlyWithOthers }) => {
+                  if (hideIfZero) return s.mtd !== 0 || s.d30 !== 0
+                  if (onlyWithOthers) return [spend.service, spend.parts].some(x => x.mtd !== 0 || x.d30 !== 0)
+                  return true
+                }).map(({ label, s }) => (
                   <div className="dashboard-spend-row" key={label}>
                     <span>{label}</span>
                     <strong>KES {kes(s.mtd)}</strong>
@@ -315,29 +320,6 @@ export default function Dashboard() {
             </section>
           </div>
 
-          {activity.length > 0 && (
-            <section className="dashboard-section">
-              <div className="dashboard-section-heading">
-                <div>
-                  <h3>Recent activity</h3>
-                  <span>latest 8 records</span>
-                </div>
-              </div>
-              <div className="table-wrapper dashboard-table-shell">
-                <table className="data-table dashboard-table">
-                  <tbody>
-                    {activity.map((a, i) => (
-                      <tr key={i} onClick={() => navigate(a.to)}>
-                        <td className="mono dashboard-date-cell">{a.date}</td>
-                        <td className="dashboard-type-cell"><span className={`badge ${a.cls}`}>{a.type}</span></td>
-                        <td className="primary">{a.text}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </section>
-          )}
         </>
       )}
     </div>
