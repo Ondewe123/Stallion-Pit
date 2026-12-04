@@ -2,10 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { getRun, sendQueueEntry } from '../lib/procedures/api'
 import { runProgress } from '../lib/procedures/progress'
-import { drainQueue, enqueue, isNewer, mergeServerAndQueue, readQueue, safeStorage } from '../lib/procedures/tickQueue'
+import { runCacheKey as cacheKey } from '../lib/snagsCache'
+import { drainQueue, enqueue, isNetworkError, isNewer, mergeServerAndQueue, readQueue, safeStorage } from '../lib/procedures/tickQueue'
 
 const RETRY_MS = 30000
-const cacheKey = runId => `sp-proc-run:${runId}`
 const msg = e => e?.message || String(e)
 
 function StepCard({ row, failedError, isCurrent, onSave, finished, busy }) {
@@ -91,6 +91,7 @@ export default function ProcedureRun() {
   const [outcome, setOutcome] = useState('')
   const [confirmFinish, setConfirmFinish] = useState(false)
   const draining = useRef(false)
+  const drainAgain = useRef(false)
 
   const load = useCallback(async () => {
     try {
@@ -113,15 +114,26 @@ export default function ProcedureRun() {
   }, [runId, storage])
 
   const drain = useCallback(async () => {
-    if (draining.current) return
+    // A tick saved while a send is in flight must not wait for the retry timer:
+    // note it and go round again once the current send finishes.
+    if (draining.current) { drainAgain.current = true; return }
     draining.current = true
     try {
-      const res = await drainQueue(storage, runId, entry => sendQueueEntry(runId, entry))
-      const nextFailed = {}
-      for (const f of res.failed) nextFailed[f.entry.kind === 'finish' ? 'finish' : f.entry.step_no] = msg(f.error)
-      if (res.sent > 0) await load()
-      setFailed(nextFailed)
-      setQueue(readQueue(storage, runId))
+      do {
+        drainAgain.current = false
+        const res = await drainQueue(storage, runId, entry => sendQueueEntry(runId, entry))
+        const nextFailed = {}
+        let offline = false
+        for (const f of res.failed) {
+          // No signal is expected on a garage floor: keep those ticks as "waiting", not errors.
+          if (isNetworkError(f.error)) { offline = true; continue }
+          nextFailed[f.entry.kind === 'finish' ? 'finish' : f.entry.step_no] = msg(f.error)
+        }
+        if (res.sent > 0) await load()
+        setFailed(nextFailed)
+        setQueue(readQueue(storage, runId))
+        if (offline) break
+      } while (drainAgain.current)
     } catch (e) {
       setActionError(msg(e))
     } finally {

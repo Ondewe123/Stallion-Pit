@@ -7,7 +7,8 @@ import { filterByVehicleOptions } from '../lib/ipc/optionCodes'
 import { formatGbp, formatKes, linkPriceSnapshots, priceSnapshotKey } from '../lib/priceOptions/snapshots'
 import { localToday } from '../lib/dates'
 import { listRunsForSnags } from '../lib/procedures/api'
-import { readQueue, safeStorage } from '../lib/procedures/tickQueue'
+import { queuedRunIds, readQueue, safeStorage } from '../lib/procedures/tickQueue'
+import { loadSnagRuns, loadSnags, saveSnagRuns, saveSnags, withQueuedRuns } from '../lib/snagsCache'
 
 const procStorage = safeStorage(typeof window !== 'undefined' ? window : undefined)
 import {
@@ -583,45 +584,80 @@ export default function Snags() {
     filterByVehicleOptions(ipcParts, activeOptionCodes),
     [ipcParts, activeOptionCodes])
 
+  const [offlineCopy, setOfflineCopy] = useState(false)
+  const [loadError, setLoadError] = useState(null)
+
+  const [runsBySnag, setRunsBySnag] = useState({})
+  // Include runs with ticks still waiting on this phone (e.g. started after the list was saved).
+  const runsShown = useMemo(() => withQueuedRuns(runsBySnag, procStorage, queuedRunIds(procStorage)), [runsBySnag])
+
   const fetchLogs = useCallback(async () => {
     if (!activeVehicle) return
-    setLoading(true)
-    const { data } = await supabase
-      .from('snags')
-      .select('*, snag_ipc_parts(*, ipc_parts(id, diagram_id, branch, catalog_group, group_name, subgroup, diagram_title, item_no, part_number, replacement_numbers, quantity, name, usage, remarks, source_url, diagram_image_url, price_url))')
-      .eq('vehicle_id', activeVehicle.id)
-      .order('reported_at', { ascending: false })
-    const rows = data || []
-    setLogs(rows)
-    const snagIds = rows.map(row => row.id).filter(Boolean)
-    if (snagIds.length > 0) {
-      const { data: snapshotRows } = await supabase
-        .from('part_price_snapshots')
-        .select('*')
-        .in('snag_id', snagIds)
-        .order('fetched_at', { ascending: false })
-      setPriceSnapshots(snapshotRows || [])
+    // Paint the copy saved on this phone straight away; with no signal the server
+    // request below only fails after supabase-js has retried for several seconds.
+    const cached = loadSnags(procStorage, activeVehicle.id)
+    if (cached) {
+      setLogs(cached)
+      setRunsBySnag(loadSnagRuns(procStorage, activeVehicle.id) || {})
+      setLoading(false)
     } else {
-      setPriceSnapshots([])
+      setLoading(true)
     }
-    setLoading(false)
+    try {
+      const { data, error } = await supabase
+        .from('snags')
+        .select('*, snag_ipc_parts(*, ipc_parts(id, diagram_id, branch, catalog_group, group_name, subgroup, diagram_title, item_no, part_number, replacement_numbers, quantity, name, usage, remarks, source_url, diagram_image_url, price_url))')
+        .eq('vehicle_id', activeVehicle.id)
+        .order('reported_at', { ascending: false })
+      if (error) throw error
+      const rows = data || []
+      setLogs(rows)
+      setOfflineCopy(false)
+      setLoadError(null)
+      saveSnags(procStorage, activeVehicle.id, rows)
+      const snagIds = rows.map(row => row.id).filter(Boolean)
+      if (snagIds.length > 0) {
+        const { data: snapshotRows } = await supabase
+          .from('part_price_snapshots')
+          .select('*')
+          .in('snag_id', snagIds)
+          .order('fetched_at', { ascending: false })
+        setPriceSnapshots(snapshotRows || [])
+      } else {
+        setPriceSnapshots([])
+      }
+    } catch (e) {
+      // No signal (or the server failed): keep showing the copy saved on this device.
+      if (cached) { setOfflineCopy(true); setLoadError(null) }
+      else setLoadError(e?.message || String(e))
+    } finally {
+      setLoading(false)
+    }
   }, [activeVehicle])
 
   useEffect(() => { fetchLogs() }, [fetchLogs])
 
-  const [runsBySnag, setRunsBySnag] = useState({})
   useEffect(() => {
     const ids = logs.map(l => l.id).filter(Boolean)
+    // Nothing loaded yet (or no snags): don't overwrite the saved copy with an empty one.
+    if (ids.length === 0) return
     let cancelled = false
+    const vehicleId = activeVehicle?.id
     listRunsForSnags(ids).then(({ data, error }) => {
       if (cancelled) return
-      if (error) { setListError(`Could not load procedure runs: ${error.message || error}`); return }
+      if (error) {
+        const cached = loadSnagRuns(procStorage, vehicleId)
+        if (cached) { setRunsBySnag(cached); return }
+        setListError(`Could not load procedure runs: ${error.message || error}`)
+        return
+      }
       const map = {}
       for (const r of data || []) (map[r.snag_id] ||= []).push(r)
       setRunsBySnag(map)
+      saveSnagRuns(procStorage, vehicleId, map)
     })
     return () => { cancelled = true }
-  }, [logs])
+  }, [logs, activeVehicle?.id])
 
   const fetchIpcParts = useCallback(async () => {
     if (!activeVehicle) return
@@ -844,8 +880,11 @@ export default function Snags() {
         </div>
       )}
 
+      {offlineCopy && <div className="proc-warning">No signal — showing the copy saved on this phone.</div>}
       {loading ? (
         <div className="placeholder-card"><p>Loading...</p></div>
+      ) : loadError ? (
+        <div className="form-error">Could not load snags: {loadError}. <button type="button" className="row-btn" onClick={fetchLogs}>Try again</button></div>
       ) : logs.length === 0 ? (
         <div className="placeholder-card">
           <span>⚠️</span>
@@ -878,7 +917,7 @@ export default function Snags() {
                     {log.resolved_at && (
                       <div style={{ color: 'var(--text-faint)', fontSize: 11 }}>resolved {log.resolved_at}</div>
                     )}
-                    {(runsBySnag[log.id] || []).map(r => {
+                    {(runsShown[log.id] || []).map(r => {
                       const steps = r.procedure_run_steps || []
                       const ticked = steps.filter(s => s.done_at || s.skipped).length
                       const waiting = readQueue(procStorage, r.id).length

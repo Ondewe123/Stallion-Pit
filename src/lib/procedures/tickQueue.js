@@ -150,3 +150,13 @@ export function mergeServerAndQueue(serverRows, queue) {
     return { ...row, syncState: 'saved' }
   })
 }
+
+// True when a send failed only because there is no signal (fetch never reached the server).
+// Such ticks are simply "waiting"; only real server rejections are shown as errors.
+const NETWORK_ERROR = /failed to fetch|networkerror|network request failed|load failed|internet.?disconnected|err_network/i
+export function isNetworkError(error, online = typeof navigator !== 'undefined' ? navigator.onLine : true) {
+  if (online === false) return true
+  if (!error) return false
+  const text = `${error?.name || ''} ${error?.message || ''} ${error?.details || ''} ${typeof error === 'string' ? error : ''}`
+  return NETWORK_ERROR.test(text)
+}
