@@ -1,0 +1,57 @@
+/* Fuel log makeover (Dec 2026): band bar, tiles, stamped fill cards on phone. */
+.fuel-log-btn { width: auto; display: inline-flex; align-items: center; gap: 8px; padding: 10px 22px; min-height: 46px; }
+.fuel-summary { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 10px; margin-bottom: 12px; }
+.fuel-band-panel { padding: 12px 14px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); }
+.fuel-band-head { display: flex; align-items: baseline; gap: 8px; }
+.fuel-band-head strong { font: 800 40px/1 var(--font-display); color: var(--text-strong); font-variant-numeric: tabular-nums; }
+.fuel-band-head span { font-size: 11.5px; letter-spacing: 1.3px; text-transform: uppercase; color: var(--text-muted); }
+.fuel-band-head em { margin-left: auto; font-style: normal; }
+.fuel-band { position: relative; display: flex; height: 14px; margin: 14px 0 4px; border-radius: 7px; overflow: visible; }
+.fuel-band > i { display: block; height: 100%; }
+.fuel-band-green { background: var(--band-green); border-radius: 7px 0 0 7px; }
+.fuel-band-amber { background: var(--accent-fill); }
+.fuel-band-red { flex: 1; background: var(--band-red); border-radius: 0 7px 7px 0; }
+.fuel-band-owners { position: absolute; top: -8px; height: 4px; border-radius: 2px; background: var(--band-owners); }
+.fuel-band-mark { position: absolute; top: -6px; width: 4px; height: 26px; margin-left: -2px; border-radius: 2px; background: var(--text-strong); box-shadow: 0 0 0 2px var(--surface); text-decoration: none; }
+.fuel-band-scale { position: relative; height: 18px; font-size: 11px; color: var(--text-muted); }
+.fuel-band-scale span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.fuel-band-scale span:first-child { transform: none; }
+.fuel-band-scale span:last-child { transform: translateX(-100%); }
+.fuel-band-owners-note { display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 11.5px; color: var(--text-muted); }
+.fuel-band-owners-note i { width: 16px; height: 4px; border-radius: 2px; background: var(--band-owners); }
+.fuel-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.fuel-tiles > div { display: flex; flex-direction: column; justify-content: center; padding: 10px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); }
+.fuel-tiles strong { font: 800 26px/1.05 var(--font-display); color: var(--text-strong); font-variant-numeric: tabular-nums; }
+.fuel-tiles strong.fuel-tile-accent { color: var(--accent); }
+.fuel-tiles span { font-size: 11px; letter-spacing: 1px; text-transform: uppercase; color: var(--text-muted); }
+.fuel-partial-note { display: flex; gap: 8px; align-items: flex-start; margin: 0 0 12px; padding: 10px 12px; border: 1px solid var(--warning-border); border-radius: 10px; background: var(--accent-soft); color: var(--text); font-size: 13px; line-height: 1.45; }
+.fuel-partial-note svg { flex: none; margin-top: 1px; color: var(--accent); }
+.fuel-section-heading { display: flex; align-items: center; gap: 10px; margin: 16px 0 10px; }
+.fuel-section-heading h3 { font: 800 21px var(--font-display); letter-spacing: 1px; text-transform: uppercase; color: var(--text-strong); }
+.fuel-section-heading > span { flex: 1; height: 2px; background: var(--border); }
+.fuel-section-heading small { font-size: 12.5px; color: var(--text-muted); }
+
+.fill-cards { display: none; flex-direction: column; gap: 8px; }
+.fill-card { background: var(--surface); border: 2px solid var(--edge); border-radius: 4px; box-shadow: 3px 3px 0 var(--edge-shadow); }
+.fill-card-excluded { opacity: .55; }
+.fill-card-main { width: 100%; display: flex; align-items: stretch; padding: 0; background: none; border: 0; color: var(--text); text-align: left; }
+.fill-date { width: 56px; flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 6px 0; background: var(--stamp-bg); color: var(--stamp-text); border-right: 2px solid var(--edge); }
+.fill-date b { font: 800 24px/1 var(--font-display); }
+.fill-date small { font: 700 12px var(--font-display); letter-spacing: 1px; }
+.fill-body { flex: 1; min-width: 0; padding: 8px 10px; display: flex; flex-direction: column; gap: 3px; }
+.fill-line { display: flex; align-items: baseline; gap: 8px; }
+.fill-line strong { font: 800 21px/1 var(--font-display); color: var(--text-strong); font-variant-numeric: tabular-nums; }
+.fill-line > span { font-size: 13px; color: var(--text-muted); }
+.fill-line em { margin-left: auto; font: 700 11px var(--font-display); letter-spacing: 1px; text-transform: uppercase; font-style: normal; padding: 2px 6px; border-radius: 3px; }
+.fill-tag-partial { border: 1.5px solid var(--accent-fill); color: var(--accent); }
+.fill-tag-full { background: var(--band-green); color: #06140b; }
+.fill-meta { font-size: 12px; color: var(--text-muted); }
+.fill-detail { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border-top: 1px dashed var(--border); font-size: 12.5px; color: var(--text-muted); }
+
+@media (max-width: 760px) {
+  .fuel-desktop-only { display: none !important; }
+  .fill-cards { display: flex; }
+  .fuel-summary { grid-template-columns: minmax(0, 1fr); }
+  .fuel-log-btn { width: 100%; justify-content: center; min-height: 54px; font-size: 20px; }
+  .page-header:has(.fuel-log-btn) { flex-direction: column; gap: 10px; align-items: stretch !important; }
+}

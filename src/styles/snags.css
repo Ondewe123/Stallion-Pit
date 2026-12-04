@@ -1,0 +1,24 @@
+/* Snags makeover (Dec 2026): job board of stamped cards. */
+.snag-log-btn { width: auto; padding: 10px 22px; min-height: 46px; }
+.snag-board-heading { display: flex; align-items: center; gap: 10px; margin: 16px 0 10px; }
+.snag-board-heading h3 { font: 800 21px var(--font-display); letter-spacing: 1px; text-transform: uppercase; color: var(--text-strong); }
+.snag-board-heading > span { flex: 1; height: 2px; background: var(--border); }
+.snag-board-heading small { font-size: 12.5px; color: var(--text-muted); }
+.snag-board { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 460px), 1fr)); gap: 10px; align-items: start; }
+.snag-card:active { transform: none; box-shadow: 3px 3px 0 var(--edge-shadow); }
+.snag-card > .stamp { align-self: stretch; }
+.snag-card-head { display: flex; align-items: baseline; gap: 8px; }
+.snag-card-head h4 { flex: 1; margin: 0; }
+.snag-age { font: 700 13px var(--font-display); letter-spacing: 1px; color: var(--text-muted); white-space: nowrap; }
+.snag-recurring { color: var(--warning-strong); }
+.snag-card-closed { opacity: .7; box-shadow: none; border-color: var(--border-strong); }
+.snag-card-closed > .stamp { border-right-color: var(--border-strong); }
+.snag-actions { flex-wrap: wrap; margin-top: 6px; }
+.snag-fix-btn { border-color: var(--band-green) !important; color: var(--success-strong) !important; }
+
+@media (max-width: 760px) {
+  .snag-stats { display: none !important; }
+  .snag-log-btn { width: 100%; min-height: 54px; font-size: 20px; }
+  .page-header:has(.snag-log-btn) { flex-direction: column; gap: 10px; align-items: stretch !important; }
+  .snag-card > .stamp { width: 68px; }
+}

@@ -3,7 +3,9 @@ import { useNavigate } from 'react-router-dom'
 import { useVehicle } from '../contexts/VehicleContext'
 import { supabase } from '../lib/supabase'
 import { evaluate as evalMaint } from '../lib/calc/maintenance'
-import { correctedConsumption as consumption } from '../lib/calc/consumption'
+import { correctedConsumption as consumption, economyTotals } from '../lib/calc/consumption'
+import { economyFigures } from '../lib/calc/economyBands'
+import Speedometer from '../components/Gauges/Speedometer'
 import { sortSnagsBySeverity } from '../lib/calc/snags'
 import { kmThisMonth, avgKmPerMonth } from '../lib/calc/distance'
 import { fuelUsedByVehicle, fuelPeriods } from '../lib/calc/fuelUsage'
@@ -12,6 +14,17 @@ import '../styles/dashboard.css'
 const kes = (n) => Number(n || 0).toLocaleString()
 const ACTIVE_SNAG = ['Open', 'In Progress']
 const SNAGS_SHOWN = 5
+
+// "3 wk", "18 mo", "6 yr" since a YYYY-MM-DD date.
+function age(dateStr, now = new Date()) {
+  if (!dateStr) return ''
+  const days = Math.floor((now - new Date(String(dateStr).slice(0, 10) + 'T00:00:00')) / 86400000)
+  if (days < 14) return `${Math.max(days, 0)} d`
+  if (days < 60) return `${Math.round(days / 7)} wk`
+  if (days < 730) return `${Math.round(days / 30.4)} mo`
+  return `${Math.floor(days / 365)} yr`
+}
+const SEVERITY_STAMP = { Critical: 'stamp-critical', High: 'stamp-high', Medium: 'stamp-medium', Low: 'stamp-low' }
 
 export default function Dashboard() {
   const { vehicles, activeVehicle } = useVehicle()
@@ -90,6 +103,10 @@ export default function Dashboard() {
   const kmMonth = kmThisMonth(odoReadings)
   const avgKmMonth = avgKmPerMonth(odoReadings)
   const lkm = consumption(fuelDesc, 10)
+  const econ = economyTotals(fuelDesc, 10)
+  const kesPerKm = econ.distance > 0 && econ.cost > 0 ? econ.cost / econ.distance : null
+  const figures = economyFigures(av)
+  const avFuel = fuelUsed.find(v => v.id === avId)
   const openSnags = sortSnagsBySeverity(avSnags.filter(n => ACTIVE_SNAG.includes(n.status)))
   const hiddenSnags = Math.max(0, openSnags.length - SNAGS_SHOWN)
   const overdue = avMaint.filter(m => m.status === 'overdue')
@@ -114,14 +131,9 @@ export default function Dashboard() {
     <div className="page dashboard-page">
       <div className="dashboard-titlebar">
         <div>
-          <h2>Dashboard</h2>
-          <p className="page-sub">Fleet overview and alerts</p>
+          <h2>{av ? av.name : 'Dashboard'}</h2>
+          <p className="page-sub">{av ? [av.year, av.make, av.model].filter(Boolean).join(' ') : 'Fleet overview and alerts'}</p>
         </div>
-        {av && (
-          <button className="btn-primary dashboard-log-fuel" onClick={() => navigate('/fuel', { state: { add: true } })}>
-            ⛽ Log fuel
-          </button>
-        )}
         <div className="dashboard-fleet-summary" aria-label="Fleet status">
           <div className="dashboard-fleet-stat">
             <span>Vehicles</span>
@@ -174,91 +186,88 @@ export default function Dashboard() {
         </>
       ) : (
         <>
-          <section className="dashboard-vehicle-bar">
-            <div className="dashboard-vehicle-identity">
-              <h3>{av.name}</h3>
-              <span>{av.year} {av.make} {av.model}</span>
-            </div>
-            <div className="dashboard-vehicle-status">
-              <div>
-                <span>Odometer</span>
-                <strong>{currentOdo ? currentOdo.toLocaleString() : '—'} <small>km</small></strong>
-              </div>
-              <button onClick={() => navigate('/snags')}>
-                <span>Open snags</span>
-                <strong className={openSnags.length ? 'dashboard-warning' : ''}>{openSnags.length}</strong>
-                <small>{openSnags.filter(s => ['High', 'Critical'].includes(s.severity)).length} high/critical</small>
-              </button>
-              <button onClick={() => navigate('/maintenance')}>
-                <span>Next due</span>
-                <strong className="dashboard-next-due">{nextDue ? nextDue.item : '—'}</strong>
-                <small>{nextDue ? `in ${nextDue.remKm.toLocaleString()} km` : 'nothing scheduled'}</small>
-              </button>
-            </div>
-          </section>
-
-          {(overdue.length > 0 || dueSoon.length > 0 || openSnags.length > 0) && (
-            <section className="dashboard-section dashboard-priority-section">
-              <div className="dashboard-section-heading">
-                <div>
-                  <h3>Needs attention</h3>
-                  <span>{overdue.length} overdue · {dueSoon.length} due soon · {openSnags.length} open snags</span>
+          <div className="dash-grid">
+            <section className="dash-cluster" aria-label="Fuel and running cost">
+              <Speedometer value={lkm} figures={figures} basis={`last ${Math.min(fuelDesc.length, 10)} fills`} />
+              <div className="dash-tiles">
+                <button className="dash-tile" onClick={() => navigate('/fuel')}>
+                  <strong className="dash-tile-accent">{kesPerKm != null ? kesPerKm.toFixed(1) : '—'}</strong>
+                  <span>KES per km</span>
+                </button>
+                <div className="dash-tile">
+                  <strong>{currentOdo ? currentOdo.toLocaleString() : '—'}</strong>
+                  <span>Odometer km</span>
+                </div>
+                <div className="dash-tile">
+                  <strong>{kmMonth != null ? Math.round(kmMonth).toLocaleString() : '—'}</strong>
+                  <span>{avgKmMonth != null ? `km this month · avg ${Math.round(avgKmMonth).toLocaleString()}` : 'km this month'}</span>
                 </div>
               </div>
-              <div className="table-wrapper dashboard-table-shell">
-                <table className="data-table dashboard-table dashboard-alert-table">
-                  <tbody>
-                    {overdue.map(m => (
-                      <tr key={`o-${m.id}`} onClick={() => navigate('/maintenance')}>
-                        <td><span className="badge badge-red">Overdue</span></td>
-                        <td className="primary">{m.item}</td>
-                        <td className="mono">OVERDUE by {Math.abs(Math.round(m.remKm)).toLocaleString()} km</td>
-                      </tr>
-                    ))}
-                    {dueSoon.map(m => (
-                      <tr key={`s-${m.id}`} onClick={() => navigate('/maintenance')}>
-                        <td><span className="badge badge-amber">Due soon</span></td>
-                        <td className="primary">{m.item}</td>
-                        <td className="mono">{m.remKm != null ? `in ${Math.round(m.remKm).toLocaleString()} km` : ''}</td>
-                      </tr>
-                    ))}
-                    {openSnags.slice(0, SNAGS_SHOWN).map(n => (
-                      <tr key={`n-${n.vehicle_id}-${n.title}`} onClick={() => navigate('/snags')}>
-                        <td><span className={`badge ${n.severity === 'Critical' ? 'badge-red' : n.severity === 'High' ? 'badge-amber' : 'badge'}`}>{n.severity}</span></td>
-                        <td className="primary">{n.title}</td>
-                        <td className="mono">{n.status}</td>
-                      </tr>
-                    ))}
-                    {hiddenSnags > 0 && (
-                      <tr className="dashboard-more-row" onClick={() => navigate('/snags')}>
-                        <td></td>
-                        <td className="primary">See all {openSnags.length} open snags ({hiddenSnags} more) →</td>
-                        <td></td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
+              <button className="btn-primary dash-log-fuel" onClick={() => navigate('/fuel', { state: { add: true } })}>
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true"><path d="M4 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16M4 21h10M14 10h2a2 2 0 0 1 2 2v5a1.5 1.5 0 0 0 3 0V8l-3-3" /><path d="M7 7h4" /></svg>
+                Log fuel
+              </button>
+            </section>
+
+            <section className="dash-jobs" aria-label="Job board">
+              <div className="dash-rule-heading">
+                <h3>Job board</h3>
+                <span aria-hidden="true" />
+                <small>{overdue.length} overdue · {openSnags.length} open</small>
+              </div>
+              <div className="dash-job-list">
+                {overdue.map(m => (
+                  <button key={`o-${m.id}`} className="job-card" onClick={() => navigate('/maintenance')}>
+                    <span className="stamp stamp-overdue"><i className="warn-dot pulse" />Overdue</span>
+                    <span className="job-card-body">
+                      <span className="job-card-title">{m.item}</span>
+                      <span className="job-card-meta">Overdue by {Math.abs(Math.round(m.remKm)).toLocaleString()} km</span>
+                    </span>
+                  </button>
+                ))}
+                {dueSoon.map(m => (
+                  <button key={`s-${m.id}`} className="job-card" onClick={() => navigate('/maintenance')}>
+                    <span className="stamp stamp-medium">Due soon</span>
+                    <span className="job-card-body">
+                      <span className="job-card-title">{m.item}</span>
+                      <span className="job-card-meta">{m.remKm != null ? `In ${Math.round(m.remKm).toLocaleString()} km` : 'Due soon'}</span>
+                    </span>
+                  </button>
+                ))}
+                {openSnags.slice(0, SNAGS_SHOWN).map(n => (
+                  <button key={`n-${n.vehicle_id}-${n.title}`} className="job-card" onClick={() => navigate('/snags')}>
+                    <span className={`stamp ${SEVERITY_STAMP[n.severity] || 'stamp-low'}`}>
+                      {['Critical', 'High'].includes(n.severity) && <i className="warn-dot pulse" />}
+                      {n.severity === 'Medium' ? 'Med' : n.severity || 'Snag'}
+                    </span>
+                    <span className="job-card-body">
+                      <span className="job-card-title">{n.title}</span>
+                      <span className="job-card-meta">{n.status} · {age(n.reported_at)}</span>
+                    </span>
+                  </button>
+                ))}
+                {!overdue.length && !dueSoon.length && !openSnags.length && (
+                  <p className="dash-empty">Nothing open. Log a snag when something needs fixing.</p>
+                )}
+                {hiddenSnags > 0 && (
+                  <button className="dash-see-all" onClick={() => navigate('/snags')}>See all {openSnags.length} jobs ({hiddenSnags} more) →</button>
+                )}
+              </div>
+
+              <div className="dash-pair">
+                <button className="dash-card" onClick={() => navigate('/maintenance')}>
+                  <span>Next due</span>
+                  <strong>{nextDue ? nextDue.item : '—'}</strong>
+                  <small>{nextDue ? `in ${nextDue.remKm.toLocaleString()} km` : 'nothing scheduled'}</small>
+                </button>
+                <button className="dash-card" onClick={() => navigate('/fuel')}>
+                  <span>Fuel · {periods.lastMonthLabel}</span>
+                  <strong>{avFuel ? `${avFuel.lastMonth.litres.toFixed(1)} L` : '—'}</strong>
+                  <small>{avFuel ? `KES ${kes(avFuel.lastMonth.kes)} · ${periods.thisMonthLabel} ${kes(avFuel.thisMonth.kes)}` : ''}</small>
+                </button>
               </div>
             </section>
-          )}
-
-          <section className="dashboard-metric-strip" aria-label="Vehicle operating metrics">
-            <div className="dashboard-metric">
-              <span>Distance this month</span>
-              <strong>{kmMonth != null ? Math.round(kmMonth).toLocaleString() : '—'} <small>km</small></strong>
-              <small>{avgKmMonth != null ? `avg ${Math.round(avgKmMonth).toLocaleString()} km/mo` : 'avg —'}</small>
-            </div>
-            <button className="dashboard-metric" onClick={() => navigate('/fuel')}>
-              <span>Consumption</span>
-              <strong>{lkm ? lkm.toFixed(2) : '—'} <small>L/100km</small></strong>
-              <small>last 10 fills</small>
-            </button>
-            <div className="dashboard-metric">
-              <span>Spend · MTD</span>
-              <strong>KES {kes(spendTotal.mtd)}</strong>
-              <small>30 days: KES {kes(spendTotal.d30)}</small>
-            </div>
-          </section>
+          </div>
 
           <div className="dashboard-secondary-grid">
             {vehicles.length > 0 && (

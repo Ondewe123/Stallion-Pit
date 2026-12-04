@@ -5,7 +5,10 @@ import {
 } from 'recharts'
 import { useVehicle } from '../contexts/VehicleContext'
 import { supabase } from '../lib/supabase'
-import { correctedConsumption, rolling, num, withDerived, GAP_HINT_DAYS } from '../lib/calc/consumption'
+import { correctedConsumption, economyTotals, rolling, num, withDerived, GAP_HINT_DAYS } from '../lib/calc/consumption'
+import { economyFigures, economyZone, ECONOMY_SCALE } from '../lib/calc/economyBands'
+import { fuelUsedByVehicle, fuelPeriods } from '../lib/calc/fuelUsage'
+import '../styles/fuel.css'
 import { cleanFuelLog } from '../lib/fuelForm'
 import { useChartTheme } from '../lib/chartTheme'
 import { localMonthsAgo, localToday } from '../lib/dates'
@@ -26,6 +29,104 @@ const EMPTY_FORM = {
   driving_mode: 'Normal',
   notes: '',
   exclude_from_economy: false,
+}
+
+const MON = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC']
+const pct = (v) => `${((Math.min(ECONOMY_SCALE.max, Math.max(ECONOMY_SCALE.min, v)) - ECONOMY_SCALE.min) / (ECONOMY_SCALE.max - ECONOMY_SCALE.min)) * 100}%`
+
+// Rolling consumption on the car's factory bands, plus running-cost tiles.
+function FuelSummary({ logs, vehicle }) {
+  const value = correctedConsumption(logs, 10)
+  const figures = economyFigures(vehicle)
+  const zone = economyZone(value, figures)
+  const econ = economyTotals(logs, 10)
+  const kesPerKm = econ.distance > 0 && econ.cost > 0 ? econ.cost / econ.distance : null
+  const periods = fuelPeriods(new Date())
+  const used = fuelUsedByVehicle(logs, [vehicle], new Date())[0]
+  const cityEnd = figures?.city ?? ECONOMY_SCALE.max
+  return (
+    <section className="fuel-summary" aria-label="Fuel consumption and cost">
+      <div className="fuel-band-panel">
+        <div className="fuel-band-head">
+          <strong>{value != null ? value.toFixed(2) : '—'}</strong>
+          <span>L/100 km · rolling 10</span>
+          {zone && <em className={`speedo-zone speedo-zone-${zone}`}>{zone}</em>}
+        </div>
+        {figures && (
+          <>
+            <div className="fuel-band" aria-hidden="true">
+              <i className="fuel-band-green" style={{ width: pct(figures.combined) }} />
+              <i className="fuel-band-amber" style={{ width: `calc(${pct(cityEnd)} - ${pct(figures.combined)})` }} />
+              {figures.city && <i className="fuel-band-red" />}
+              {figures.owners && <b className="fuel-band-owners" style={{ left: pct(figures.owners[0]), width: `calc(${pct(figures.owners[1])} - ${pct(figures.owners[0])})` }} />}
+              {value != null && <u className="fuel-band-mark" style={{ left: pct(value) }} />}
+            </div>
+            <div className="fuel-band-scale">
+              <span style={{ left: 0 }}>{ECONOMY_SCALE.min}</span>
+              <span style={{ left: pct(figures.combined) }}>{figures.combined} combined</span>
+              {figures.city && <span style={{ left: pct(figures.city) }}>{figures.city} city</span>}
+              <span style={{ left: '100%' }}>{ECONOMY_SCALE.max}</span>
+            </div>
+            {figures.owners && <p className="fuel-band-owners-note"><i aria-hidden="true" />Blue line: what real owners get, {figures.owners[0]}–{figures.owners[1]}</p>}
+          </>
+        )}
+      </div>
+      <div className="fuel-tiles">
+        <div><strong className="fuel-tile-accent">{kesPerKm != null ? kesPerKm.toFixed(1) : '—'}</strong><span>KES / km</span></div>
+        <div><strong>{used ? `${used.lastMonth.litres.toFixed(1)} L` : '—'}</strong><span>{periods.lastMonthLabel}</span></div>
+        <div><strong>{used ? used.lastMonth.kes.toLocaleString() : '—'}</strong><span>KES · {periods.lastMonthLabel}</span></div>
+      </div>
+    </section>
+  )
+}
+
+// Phone list: one stamped card per fill, tap to show details and actions.
+function FillCards({ logs, derivedById, onEdit, onDelete, deleteConfirm, setDeleteConfirm }) {
+  const [open, setOpen] = useState(null)
+  return (
+    <div className="fill-cards">
+      {logs.map(log => {
+        const d = derivedById.get(log.id) || {}
+        const [, m, day] = String(log.logged_at || '').split('-')
+        const isOpen = open === log.id
+        return (
+          <div key={log.id} className={`fill-card${d.excluded ? ' fill-card-excluded' : ''}`}>
+            <button className="fill-card-main" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : log.id)}>
+              <span className="fill-date"><b>{day || '—'}</b><small>{MON[Number(m) - 1] || ''}</small></span>
+              <span className="fill-body">
+                <span className="fill-line">
+                  <strong>KES {Number(log.total_cost_kes).toLocaleString()}</strong>
+                  <span>{Number(log.volume_litres).toFixed(2)} L</span>
+                  <em className={log.is_partial ? 'fill-tag-partial' : 'fill-tag-full'}>{log.is_partial ? 'Partial' : 'Full'}</em>
+                </span>
+                <span className="fill-meta">
+                  {d.kmSince != null ? `${Number(d.kmSince).toLocaleString()} km since last fill` : 'First entry'}
+                  {d.segmentL100 != null && ` · ${d.segmentL100.toFixed(1)} L/100 km tank to tank`}
+                  {d.excluded && ' · excluded'}
+                </span>
+              </span>
+            </button>
+            {isOpen && (
+              <div className="fill-detail">
+                <span>Odometer {Number(log.odometer_km).toLocaleString()} km{log.derived_price_per_litre ? ` · KES ${Number(log.derived_price_per_litre).toFixed(2)}/L` : ''}{log.station ? ` · ${log.station}` : ''}</span>
+                <div className="row-actions">
+                  <button className="row-btn" onClick={() => onEdit(log)}>Edit</button>
+                  {deleteConfirm === log.id ? (
+                    <>
+                      <button className="row-btn row-btn-danger" onClick={() => onDelete(log.id)}>Confirm</button>
+                      <button className="row-btn" onClick={() => setDeleteConfirm(null)}>Cancel</button>
+                    </>
+                  ) : (
+                    <button className="row-btn row-btn-danger" onClick={() => setDeleteConfirm(log.id)}>Delete</button>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        )
+      })}
+    </div>
+  )
 }
 
 function ConsumptionBadge({ logs }) {
@@ -449,22 +550,30 @@ export default function FuelLog() {
           <h2>Fuel Log</h2>
           <p className="page-sub">{activeVehicle.name} · {activeVehicle.year} {activeVehicle.make} {activeVehicle.model}</p>
         </div>
-        <button className="btn-primary" style={{ width: 'auto', padding: '10px 24px' }}
-          onClick={() => setView('add')}>
-          + Log Fill-up
+        <button className="btn-primary fuel-log-btn" onClick={() => setView('add')}>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true"><path d="M4 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16M4 21h10M14 10h2a2 2 0 0 1 2 2v5a1.5 1.5 0 0 0 3 0V8l-3-3" /><path d="M7 7h4" /></svg>
+          Log fuel
         </button>
       </div>
       {listError && <div className="form-error">{listError}</div>}
 
+      {logs.length >= 2 && <FuelSummary logs={logs} vehicle={activeVehicle} />}
+      {logs.length >= 2 && logs.slice(0, 10).every(l => l.is_partial) && (
+        <p className="fuel-partial-note">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true"><path d="M12 9v4M12 17h.01" /><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" /></svg>
+          Your last {Math.min(logs.length, 10)} fills are all partial, so per-fill consumption isn't meaningful. The rolling figure above adds up litres and distance across the fills.
+        </p>
+      )}
+
       {/* Consumption summary */}
-      {logs.length >= 2 && <ConsumptionBadge logs={logs} />}
+      {logs.length >= 2 && <div className="fuel-desktop-only"><ConsumptionBadge logs={logs} /></div>}
 
       {/* Consumption trend chart */}
       {logs.length >= 4 && <ConsumptionTrend logs={logs} />}
 
       {/* Quick stats */}
       {logs.length > 0 && (
-        <div className="fuel-stats-grid">
+        <div className="fuel-stats-grid fuel-desktop-only">
           <div className="card">
             <div className="card-label">Last Fill</div>
             <div className="card-value">
@@ -507,7 +616,12 @@ export default function FuelLog() {
           <p>No fuel logs yet — log your first fill-up</p>
         </div>
       ) : (
-        <div className="table-wrapper">
+        <>
+        <div className="fuel-section-heading"><h3>Fills</h3><span aria-hidden="true" /><small>{logs.length} logged</small></div>
+        <FillCards logs={logs} derivedById={derivedById}
+          onEdit={(log) => { setSelected(log); setView('edit') }} onDelete={handleDelete}
+          deleteConfirm={deleteConfirm} setDeleteConfirm={setDeleteConfirm} />
+        <div className="table-wrapper fuel-desktop-only">
           <table className="data-table">
             <thead>
               <tr>
@@ -570,6 +684,7 @@ export default function FuelLog() {
             </tbody>
           </table>
         </div>
+        </>
       )}
     </div>
   )

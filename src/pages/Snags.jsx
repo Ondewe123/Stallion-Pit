@@ -6,6 +6,8 @@ import { fetchAllRows } from '../lib/supabase/fetchAllRows'
 import { filterByVehicleOptions } from '../lib/ipc/optionCodes'
 import { formatGbp, formatKes, linkPriceSnapshots, priceSnapshotKey } from '../lib/priceOptions/snapshots'
 import { localToday } from '../lib/dates'
+import { sortSnagsBySeverity } from '../lib/calc/snags'
+import '../styles/snags.css'
 import { listRunsForSnags } from '../lib/procedures/api'
 import { queuedRunIds, readQueue, safeStorage } from '../lib/procedures/tickQueue'
 import { loadSnagRuns, loadSnags, saveSnagRuns, saveSnags, withQueuedRuns } from '../lib/snagsCache'
@@ -25,14 +27,23 @@ const SEVERITIES = ['Low', 'Medium', 'High', 'Critical']
 const STATUSES = ['Open', 'In Progress', 'Resolved', "Won't Fix"]
 const ACTIVE_STATUSES = ['Open', 'In Progress']
 
-const SEVERITY_BADGE = { Critical: 'badge-red', High: 'badge-amber', Medium: 'badge-gold', Low: 'badge' }
-const STATUS_BADGE = { Open: 'badge-amber', 'In Progress': 'badge-gold', Resolved: 'badge-green', "Won't Fix": 'badge' }
 
 const SAFETY_IMPACTS = ['None', 'Cosmetic', 'Affects safety', 'Unsafe to drive']
 const DRIVABILITY = ['None', 'Minor', 'Noticeable', 'Severe']
 const SYSTEMS = ['Engine', 'Cooling', 'Fuel', 'Transmission', 'Brakes', 'Suspension', 'Steering', 'Electrical', 'HVAC', 'Body', 'Tyres', 'Exhaust', 'Other']
 const CONDITIONS = ['Cold start', 'When hot', 'At idle', 'Under load', 'Accelerating', 'Braking', 'Cornering', 'Over bumps', 'In rain', 'Highway', 'Always']
 const SAFETY_BADGE = { 'Unsafe to drive': 'badge-red', 'Affects safety': 'badge-amber' }
+const SEVERITY_STAMP = { Critical: 'stamp-critical', High: 'stamp-high', Medium: 'stamp-medium', Low: 'stamp-low' }
+
+// "3 wk", "18 mo", "6 yr" since a YYYY-MM-DD date.
+function snagAge(dateStr, now = new Date()) {
+  if (!dateStr) return ''
+  const days = Math.floor((now - new Date(String(dateStr).slice(0, 10) + 'T00:00:00')) / 86400000)
+  if (days < 14) return `${Math.max(days, 0)} d`
+  if (days < 60) return `${Math.round(days / 7)} wk`
+  if (days < 730) return `${Math.round(days / 30.4)} mo`
+  return `${Math.floor(days / 365)} yr`
+}
 const SAFETY_CRITICAL = ['Affects safety', 'Unsafe to drive']
 
 const EMPTY_FORM = {
@@ -843,15 +854,14 @@ export default function Snags() {
           <h2>Snags</h2>
           <p className="page-sub">{activeVehicle.name} · {activeVehicle.year} {activeVehicle.make} {activeVehicle.model}</p>
         </div>
-        <button className="btn-primary" style={{ width: 'auto', padding: '10px 24px' }}
-          onClick={() => setView('add')}>
-          + Log Snag
+        <button className="btn-primary snag-log-btn" onClick={() => setView('add')}>
+          + Log snag
         </button>
       </div>
       {listError && <div className="form-error">{listError}</div>}
 
       {logs.length > 0 && (
-        <div className="fuel-stats-grid">
+        <div className="fuel-stats-grid snag-stats">
           <div className="card">
             <div className="card-label">Open</div>
             <div className="card-value">{openCount}</div>
@@ -891,119 +901,114 @@ export default function Snags() {
           <p>No snags logged yet — log your first issue</p>
         </div>
       ) : (
-        <div className="table-wrapper">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Reported</th>
-                <th>Title</th>
-                <th>Severity</th>
-                <th>Status</th>
-                <th>Odometer</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {logs.map(log => (
-                <tr key={log.id}>
-                  <td className="mono">{log.reported_at}</td>
-                  <td className="primary">
-                    {log.title} {log.is_recurring && <span title="Recurring issue" style={{ color: 'var(--warning-strong)' }}>↻</span>}
-                    {(log.suspected_system || (log.conditions && log.conditions.length > 0)) && (
-                      <div style={{ color: 'var(--text-faint)', fontSize: 11 }}>
-                        {[log.suspected_system, (log.conditions || []).join(', ')].filter(Boolean).join(' · ')}
-                      </div>
-                    )}
-                    {log.resolved_at && (
-                      <div style={{ color: 'var(--text-faint)', fontSize: 11 }}>resolved {log.resolved_at}</div>
-                    )}
-                    {(runsShown[log.id] || []).map(r => {
-                      const steps = r.procedure_run_steps || []
-                      const ticked = steps.filter(s => s.done_at || s.skipped).length
-                      const waiting = readQueue(procStorage, r.id).length
-                      return (
-                        <div key={r.id} style={{ marginTop: 3 }}>
-                          <button className="row-btn" onClick={() => navigate(`/procedures/run/${r.id}`)}>
-                            📘 {r.procedures?.title || 'Procedure'} {ticked}/{steps.length}{r.status === 'done' ? ' ✓' : ''}{waiting ? ` · ⏳ ${waiting} on this phone` : ''}
-                          </button>
-                        </div>
-                      )
-                    })}
-                    {(log.snag_ipc_parts || []).length > 0 && (
-                      <div style={{ color: 'var(--text-faint)', fontSize: 11, marginTop: 3 }}>
-                        IPC: {(log.snag_ipc_parts || []).map(link => {
-                          const part = link.ipc_parts || {}
-                          return `${part.part_number}${link.quantity_needed ? ` x${Number(link.quantity_needed).toLocaleString()}` : ''}`
-                        }).join(', ')}
-                      </div>
-                    )}
-                    {snagPricePlanningLinks(log).length > 0 && (
-                      <div className="snag-list-price-planner">
-                        {snagPricePlanningLinks(log).map(link => (
-                          <div key={`${log.id}-${link.ipc_part_id}`} className="snag-list-price-item">
-                            <div className="snag-list-price-title">
-                              <strong className="mono">{link.part.part_number}</strong>
-                              <span>{link.part.name || 'IPC part'}</span>
-                            </div>
-                            <PriceOptionsPanel
-                              snagId={log.id}
-                              link={link}
-                              priceSnapshots={priceSnapshots}
-                              priceInputs={priceInputs}
-                              setPriceInput={setPriceInput}
-                              onRefreshPrices={refreshIpcPartPrices}
-                              priceLoadingKey={priceLoadingKey}
-                            />
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </td>
-                  <td>
-                    <span className={`badge ${SEVERITY_BADGE[log.severity] || 'badge'}`}>{log.severity}</span>
-                    {SAFETY_BADGE[log.safety_impact] && (
-                      <div style={{ marginTop: 4 }}><span className={`badge ${SAFETY_BADGE[log.safety_impact]}`}>{log.safety_impact}</span></div>
-                    )}
-                  </td>
-                  <td><span className={`badge ${STATUS_BADGE[log.status] || 'badge'}`}>{log.status}</span></td>
-                  <td className="mono">{log.odometer_km ? Number(log.odometer_km).toLocaleString() : '—'}</td>
-                  <td>
-                    <div className="row-actions">
-                      {ACTIVE_STATUSES.includes(log.status) && (
-                        <button className="row-btn" onClick={() => handleMarkFixed(log)}>Fix</button>
-                      )}
-                      {ACTIVE_STATUSES.includes(log.status) && (
-                        <button className="row-btn" onClick={() => navigate('/work-orders', {
-                          state: {
-                            newFromSnag: {
-                              id: log.id,
-                              title: log.title,
-                              ipcParts: log.snag_ipc_parts || [],
-                            },
-                          },
-                        })}>→ Job</button>
-                      )}
-                      {ACTIVE_STATUSES.includes(log.status) && (
-                        <button className="row-btn" onClick={() => navigate('/procedures', {
-                          state: { startForSnag: { id: log.id, title: log.title, workOrderId: log.work_order_id || null, vehicleId: log.vehicle_id } },
-                        })}>→ Procedure</button>
-                      )}
-                      <button className="row-btn" onClick={() => { setSelected(log); setView('edit') }}>Edit</button>
-                      {deleteConfirm === log.id ? (
-                        <>
-                          <button className="row-btn row-btn-danger" onClick={() => handleDelete(log.id)}>Confirm</button>
-                          <button className="row-btn" onClick={() => setDeleteConfirm(null)}>Cancel</button>
-                        </>
-                      ) : (
-                        <button className="row-btn row-btn-danger" onClick={() => setDeleteConfirm(log.id)}>Delete</button>
-                      )}
+        <>
+        <div className="snag-board-heading"><h3>Job board</h3><span aria-hidden="true" /><small>{openCount} open · {resolvedCount} fixed</small></div>
+        <div className="snag-board">
+          {[...sortSnagsBySeverity(logs.filter(l => ACTIVE_STATUSES.includes(l.status))), ...logs.filter(l => !ACTIVE_STATUSES.includes(l.status))].map(log => {
+            const active = ACTIVE_STATUSES.includes(log.status)
+            const urgent = active && ['High', 'Critical'].includes(log.severity)
+            return (
+            <article key={log.id} className={`job-card snag-card${active ? '' : ' snag-card-closed'}`}>
+              <span className={`stamp ${active ? (SEVERITY_STAMP[log.severity] || 'stamp-low') : 'stamp-done'}`}>
+                {urgent && <i className="warn-dot pulse" />}
+                {active ? (log.severity === 'Medium' ? 'Med' : log.severity || 'Snag') : log.status === 'Resolved' ? 'Fixed' : log.status}
+              </span>
+              <div className="job-card-body">
+                <div className="snag-card-head">
+                  <h4 className="job-card-title">
+                    {log.title} {log.is_recurring && <span title="Recurring issue" className="snag-recurring">↻</span>}
+                  </h4>
+                  <span className="snag-age">{snagAge(log.reported_at)}</span>
+                </div>
+                <div className="job-card-meta">
+                  {[log.status, `reported ${log.reported_at}`, log.odometer_km ? `${Number(log.odometer_km).toLocaleString()} km` : null,
+                    log.resolved_at ? `resolved ${log.resolved_at}` : null].filter(Boolean).join(' · ')}
+                </div>
+                {(log.suspected_system || (log.conditions && log.conditions.length > 0)) && (
+                  <div className="job-card-meta">
+                    {[log.suspected_system, (log.conditions || []).join(', ')].filter(Boolean).join(' · ')}
+                  </div>
+                )}
+                {SAFETY_BADGE[log.safety_impact] && (
+                  <div><span className={`badge ${SAFETY_BADGE[log.safety_impact]}`}>{log.safety_impact}</span></div>
+                )}
+                {(runsShown[log.id] || []).map(r => {
+                  const steps = r.procedure_run_steps || []
+                  const ticked = steps.filter(s => s.done_at || s.skipped).length
+                  const waiting = readQueue(procStorage, r.id).length
+                  return (
+                    <div key={r.id} style={{ marginTop: 3 }}>
+                      <button className="row-btn" onClick={() => navigate(`/procedures/run/${r.id}`)}>
+                        📘 {r.procedures?.title || 'Procedure'} {ticked}/{steps.length}{r.status === 'done' ? ' ✓' : ''}{waiting ? ` · ⏳ ${waiting} on this phone` : ''}
+                      </button>
                     </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                  )
+                })}
+                {(log.snag_ipc_parts || []).length > 0 && (
+                  <div className="job-card-meta mono">
+                    IPC: {(log.snag_ipc_parts || []).map(link => {
+                      const part = link.ipc_parts || {}
+                      return `${part.part_number}${link.quantity_needed ? ` x${Number(link.quantity_needed).toLocaleString()}` : ''}`
+                    }).join(', ')}
+                  </div>
+                )}
+                {snagPricePlanningLinks(log).length > 0 && (
+                  <div className="snag-list-price-planner">
+                    {snagPricePlanningLinks(log).map(link => (
+                      <div key={`${log.id}-${link.ipc_part_id}`} className="snag-list-price-item">
+                        <div className="snag-list-price-title">
+                          <strong className="mono">{link.part.part_number}</strong>
+                          <span>{link.part.name || 'IPC part'}</span>
+                        </div>
+                        <PriceOptionsPanel
+                          snagId={log.id}
+                          link={link}
+                          priceSnapshots={priceSnapshots}
+                          priceInputs={priceInputs}
+                          setPriceInput={setPriceInput}
+                          onRefreshPrices={refreshIpcPartPrices}
+                          priceLoadingKey={priceLoadingKey}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <div className="row-actions snag-actions">
+                  {active && (
+                    <button className="row-btn snag-fix-btn" onClick={() => handleMarkFixed(log)}>Mark fixed</button>
+                  )}
+                  {active && (
+                    <button className="row-btn" onClick={() => navigate('/work-orders', {
+                      state: {
+                        newFromSnag: {
+                          id: log.id,
+                          title: log.title,
+                          ipcParts: log.snag_ipc_parts || [],
+                        },
+                      },
+                    })}>→ Job</button>
+                  )}
+                  {active && (
+                    <button className="row-btn" onClick={() => navigate('/procedures', {
+                      state: { startForSnag: { id: log.id, title: log.title, workOrderId: log.work_order_id || null, vehicleId: log.vehicle_id } },
+                    })}>→ Procedure</button>
+                  )}
+                  <button className="row-btn" onClick={() => { setSelected(log); setView('edit') }}>Edit</button>
+                  {deleteConfirm === log.id ? (
+                    <>
+                      <button className="row-btn row-btn-danger" onClick={() => handleDelete(log.id)}>Confirm</button>
+                      <button className="row-btn" onClick={() => setDeleteConfirm(null)}>Cancel</button>
+                    </>
+                  ) : (
+                    <button className="row-btn row-btn-danger" onClick={() => setDeleteConfirm(log.id)}>Delete</button>
+                  )}
+                </div>
+              </div>
+            </article>
+            )
+          })}
         </div>
+        </>
       )}
     </div>
   )
