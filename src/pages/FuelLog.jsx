@@ -7,6 +7,7 @@ import { useVehicle } from '../contexts/VehicleContext'
 import { supabase } from '../lib/supabase'
 import { correctedConsumption, economyTotals, rolling, num, withDerived, GAP_HINT_DAYS } from '../lib/calc/consumption'
 import { economyFigures, economyZone, ECONOMY_SCALE } from '../lib/calc/economyBands'
+import { groupFillsByYear } from '../lib/calc/fillGroups'
 import { fuelUsedByVehicle, fuelPeriods } from '../lib/calc/fuelUsage'
 import '../styles/fuel.css'
 import { cleanFuelLog } from '../lib/fuelForm'
@@ -83,9 +84,35 @@ function FuelSummary({ logs, vehicle }) {
 // Phone list: one stamped card per fill, tap to show details and actions.
 function FillCards({ logs, derivedById, onEdit, onDelete, deleteConfirm, setDeleteConfirm }) {
   const [open, setOpen] = useState(null)
+  const years = groupFillsByYear(logs)
+  const [openKeys, setOpenKeys] = useState(() => new Set(years.length ? [years[0].key, years[0].months[0].key] : []))
+  const toggle = key => setOpenKeys(prev => {
+    const next = new Set(prev)
+    if (next.has(key)) next.delete(key); else next.add(key)
+    return next
+  })
+  const summary = (n, cost, litres) => `${n} ${n === 1 ? 'fill' : 'fills'} · KES ${Math.round(cost).toLocaleString()} · ${litres.toFixed(1)} L`
   return (
     <div className="fill-cards">
-      {logs.map(log => {
+      {years.map(y => {
+        const yearOpen = openKeys.has(y.key)
+        return (
+          <section key={y.key} className="fill-year">
+            <button className="fill-group-head fill-year-head" aria-expanded={yearOpen} onClick={() => toggle(y.key)}>
+              <span className="fill-group-name">{y.label}</span>
+              <span className="fill-group-sum">{summary(y.count, y.cost, y.litres)}</span>
+              <span className={`fill-group-chev${yearOpen ? ' open' : ''}`} aria-hidden="true">›</span>
+            </button>
+            {yearOpen && y.months.map(g => {
+        const monthOpen = openKeys.has(g.key)
+        return (
+          <section key={g.key} className="fill-month">
+            <button className="fill-group-head fill-month-head" aria-expanded={monthOpen} onClick={() => toggle(g.key)}>
+              <span className="fill-group-name">{g.label.split(' ')[0]}</span>
+              <span className="fill-group-sum">{summary(g.logs.length, g.cost, g.litres)}</span>
+              <span className={`fill-group-chev${monthOpen ? ' open' : ''}`} aria-hidden="true">›</span>
+            </button>
+            {monthOpen && g.logs.map(log => {
         const d = derivedById.get(log.id) || {}
         const [, m, day] = String(log.logged_at || '').split('-')
         const isOpen = open === log.id
@@ -123,6 +150,12 @@ function FillCards({ logs, derivedById, onEdit, onDelete, deleteConfirm, setDele
               </div>
             )}
           </div>
+        )
+      })}
+          </section>
+        )
+      })}
+          </section>
         )
       })}
     </div>
@@ -618,7 +651,7 @@ export default function FuelLog() {
       ) : (
         <>
         <div className="fuel-section-heading"><h3>Fills</h3><span aria-hidden="true" /><small>{logs.length} logged</small></div>
-        <FillCards logs={logs} derivedById={derivedById}
+        <FillCards key={activeVehicle.id} logs={logs} derivedById={derivedById}
           onEdit={(log) => { setSelected(log); setView('edit') }} onDelete={handleDelete}
           deleteConfirm={deleteConfirm} setDeleteConfirm={setDeleteConfirm} />
         <div className="table-wrapper fuel-desktop-only">

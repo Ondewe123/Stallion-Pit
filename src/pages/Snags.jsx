@@ -585,6 +585,7 @@ export default function Snags() {
   const [error, setError] = useState(null)
   const [listError, setListError] = useState(null) // list-view actions (delete / mark done)
   const [deleteConfirm, setDeleteConfirm] = useState(null)
+  const [fixing, setFixing] = useState(null) // { id, date } while choosing the fixed date
   const [ipcParts, setIpcParts] = useState([])
   const [ipcLoading, setIpcLoading] = useState(false)
   const [priceSnapshots, setPriceSnapshots] = useState([])
@@ -749,12 +750,13 @@ export default function Snags() {
     await fetchLogs()
   }
 
-  const handleMarkFixed = async (snag) => {
-    const today = localToday()
+  const handleMarkFixed = async (snag, date) => {
+    const resolvedAt = date || snag.resolved_at || localToday()
     setListError(null)
     const { error: e } = await supabase.from('snags')
-      .update({ status: 'Resolved', resolved_at: snag.resolved_at || today })
+      .update({ status: 'Resolved', resolved_at: resolvedAt })
       .eq('id', snag.id)
+    setFixing(null)
     if (e) setListError('Could not mark snag fixed: ' + e.message)
     await fetchLogs()
   }
@@ -974,8 +976,19 @@ export default function Snags() {
                   </div>
                 )}
                 <div className="row-actions snag-actions">
-                  {active && (
-                    <button className="row-btn snag-fix-btn" onClick={() => handleMarkFixed(log)}>Mark fixed</button>
+                  {active && fixing?.id === log.id ? (
+                    <span className="snag-fix-date">
+                      <label>
+                        Fixed on
+                        <input type="date" value={fixing.date} max={localToday()}
+                          min={log.reported_at ? String(log.reported_at).split('T')[0] : undefined}
+                          onChange={e => setFixing({ id: log.id, date: e.target.value })} />
+                      </label>
+                      <button className="row-btn snag-fix-btn" disabled={!fixing.date} onClick={() => handleMarkFixed(log, fixing.date)}>Save</button>
+                      <button className="row-btn" onClick={() => setFixing(null)}>Cancel</button>
+                    </span>
+                  ) : active && (
+                    <button className="row-btn snag-fix-btn" onClick={() => setFixing({ id: log.id, date: localToday() })}>Mark fixed</button>
                   )}
                   {active && (
                     <button className="row-btn" onClick={() => navigate('/work-orders', {

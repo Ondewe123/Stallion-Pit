@@ -55,3 +55,15 @@
   .fuel-log-btn { width: 100%; justify-content: center; min-height: 54px; font-size: 20px; }
   .page-header:has(.fuel-log-btn) { flex-direction: column; gap: 10px; align-items: stretch !important; }
 }
+
+/* Fills grouped by year and month, collapsible (phone) */
+.fill-year, .fill-month { display: flex; flex-direction: column; gap: 8px; }
+.fill-month { padding-left: 10px; border-left: 0; }
+.fill-group-head { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; color: var(--text); text-align: left; cursor: pointer; }
+.fill-year-head { border: 2px solid var(--edge); }
+.fill-group-name { font: 800 17px/1 var(--font-display); letter-spacing: 1px; text-transform: uppercase; color: var(--text-strong); min-width: 44px; }
+.fill-year-head .fill-group-name { font-size: 20px; }
+.fill-group-sum { flex: 1; min-width: 0; font-size: 12.5px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.fill-group-chev { font-size: 22px; line-height: 1; color: var(--accent); transition: transform .18s ease; }
+.fill-group-chev.open { transform: rotate(90deg); }
+@media (prefers-reduced-motion: reduce) { .fill-group-chev { transition: none; } }
