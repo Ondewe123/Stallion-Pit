@@ -6,6 +6,7 @@ import { filterByVehicleOptions } from '../lib/ipc/optionCodes'
 import { isCurrentVehicleRequest, scopeVehicleLoad } from '../lib/ipc/vehicleScope'
 import { fetchAllRows } from '../lib/supabase/fetchAllRows'
 import { localToday } from '../lib/dates'
+import { partInput, toJobPartRow, toWantedPartRow } from '../lib/calc/addPart'
 
 const copyText = async (text) => {
   try { await navigator.clipboard.writeText(text) } catch { /* non-fatal */ }
@@ -90,6 +91,9 @@ export default function Ipc() {
   const [assigningPartId, setAssigningPartId] = useState('')
   const [creatingPartId, setCreatingPartId] = useState('')
   const [assignMessage, setAssignMessage] = useState(null)
+  const [openJobs, setOpenJobs] = useState([])
+  const [buyTargets, setBuyTargets] = useState({})   // part id -> 'wanted' | work order id
+  const [addingPartId, setAddingPartId] = useState('')
 
   useEffect(() => {
     let cancelled = false
@@ -181,6 +185,35 @@ export default function Ipc() {
     fetchSnags()
     return () => { cancelled = true }
   }, [activeVehicleId])
+
+  // open jobs for this car, offered as "Add to" targets beside each part
+  useEffect(() => {
+    let cancelled = false
+    if (!activeVehicleId) return
+    ;(async () => {
+      const { data } = await supabase.from('work_orders').select('id, title').eq('vehicle_id', activeVehicleId)
+        .in('status', ['Open', 'In Progress']).order('opened_at', { ascending: false })
+      if (!cancelled) setOpenJobs(data || [])
+    })()
+    return () => { cancelled = true }
+  }, [activeVehicleId])
+
+  const addPartToBuy = async (part) => {
+    const target = buyTargets[part.id] || 'wanted'
+    const input = partInput({ ipcPart: part })
+    setAddingPartId(part.id)
+    setAssignMessage(null)
+    const { error: addError } = target === 'wanted'
+      ? await supabase.from('parts').insert([toWantedPartRow(input, activeVehicleId, localToday())])
+      : await supabase.from('work_order_parts').insert([toJobPartRow(input, target)])
+    setAddingPartId('')
+    if (addError) {
+      setAssignMessage({ type: 'error', text: addError.message })
+      return
+    }
+    const where = target === 'wanted' ? 'the To buy list' : `job "${openJobs.find(j => j.id === target)?.title || ''}"`
+    setAssignMessage({ type: 'success', text: `Added ${input.qty} × ${part.part_number} to ${where}.` })
+  }
 
   const assignPartToSnag = async (part) => {
     const snagId = assignSelections[part.id]
@@ -425,6 +458,19 @@ export default function Ipc() {
                                 disabled={creatingPartId === part.id}
                               >
                                 {creatingPartId === part.id ? 'Creating...' : 'Create snag'}
+                              </button>
+                            </div>
+                            <div className="ipc-assign-row">
+                              <select
+                                value={buyTargets[part.id] || 'wanted'}
+                                onChange={e => setBuyTargets(current => ({ ...current, [part.id]: e.target.value }))}
+                                title="Add this part to the To buy list or an open job"
+                              >
+                                <option value="wanted">To buy list</option>
+                                {openJobs.map(job => <option key={job.id} value={job.id}>Job: {job.title}</option>)}
+                              </select>
+                              <button className="row-btn" onClick={() => addPartToBuy(part)} disabled={addingPartId === part.id}>
+                                {addingPartId === part.id ? 'Adding...' : 'Add to buy'}
                               </button>
                             </div>
                           </div>

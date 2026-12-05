@@ -36,6 +36,7 @@ mockState.createQuery = (table) => ({
   vehicleId: null,
   select() { return this },
   order() { return this },
+  in() { return this },
   eq(column, value) {
     if (column === 'vehicle_id') this.vehicleId = value
     return this

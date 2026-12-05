@@ -50,3 +50,6 @@
   .tobuy-table td.tobuy-when { margin-top: 5px; }
   .tobuy-heading small { display: none; }
 }
+.tobuy-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.tobuy-add-btn { width: auto; padding: 10px 22px; }
+@media (max-width: 640px) { .tobuy-add-btn { padding: 8px 12px; } }

@@ -6,6 +6,7 @@ import { buildClosePlan, matchExistingPart } from '../lib/calc/workorders'
 import { toWorkOrderPartRows } from '../lib/ipc/snagParts'
 import { localToday } from '../lib/dates'
 import { jobToBuySummary } from '../lib/calc/toBuy'
+import AddPartPanel from '../components/AddPartPanel'
 
 const STATUS_BADGE = { Open: 'badge-amber', 'In Progress': 'badge-gold', Closed: 'badge-green', Cancelled: 'badge' }
 const STATUSES = ['Open', 'In Progress', 'Closed', 'Cancelled']
@@ -85,6 +86,7 @@ export default function WorkOrders() {
   const [error, setError] = useState(null)
   const [partForm, setPartForm] = useState(null)    // { ...EMPTY_PART, id? } | null
   const [closeConfirm, setCloseConfirm] = useState(false)
+  const [ipcAddOpen, setIpcAddOpen] = useState(false)
   const [pendingSnag, setPendingSnag] = useState(null) // from Snags "create work order"
   const [pendingSnagTitle, setPendingSnagTitle] = useState('')
   const [pendingSnagIpcParts, setPendingSnagIpcParts] = useState([])
@@ -303,7 +305,7 @@ export default function WorkOrders() {
     return (
       <div className="page">
         <div className="page-header">
-          <button className="row-btn" onClick={() => { setWo(null); setView('list'); fetchList() }} style={{ marginBottom: 8 }}>← All jobs</button>
+          <button className="row-btn" onClick={() => { setWo(null); setIpcAddOpen(false); setView('list'); fetchList() }} style={{ marginBottom: 8 }}>← All jobs</button>
           <h2>{wo?.id ? wo.title : 'New Work Order'} {wo?.id && <span className={`badge ${STATUS_BADGE[wo.status]}`}>{wo.status}</span>}</h2>
           <p className="page-sub">{activeVehicle.name} · {activeVehicle.year} {activeVehicle.make} {activeVehicle.model}{currentOdo ? ` · now ${currentOdo.toLocaleString()} km` : ''}</p>
         </div>
@@ -367,8 +369,15 @@ export default function WorkOrders() {
             {/* parts */}
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <h3>Parts{jobToBuySummary(wo) && <span style={{ fontSize: 13, fontWeight: 500, color: 'var(--text-muted)', textTransform: 'none', letterSpacing: 0 }}> · {jobToBuySummary(wo)}</span>}</h3>
-              {!isClosed && <button className="row-btn" onClick={() => setPartForm({ ...EMPTY_PART })}>+ Part</button>}
+              {!isClosed && <div className="row-actions">
+                <button className="row-btn" onClick={() => setIpcAddOpen(o => !o)}>{ipcAddOpen ? 'Close search' : '+ From IPC'}</button>
+                <button className="row-btn" onClick={() => setPartForm({ ...EMPTY_PART })}>+ Part</button>
+              </div>}
             </div>
+            {ipcAddOpen && !isClosed && (
+              <AddPartPanel vehicles={[activeVehicle]} initialVehicleId={activeVehicle.id} fixedJobId={wo.id}
+                onAdded={() => openEditor(wo.id)} onClose={() => setIpcAddOpen(false)} />
+            )}
             {partForm && (
               <form onSubmit={e => { e.preventDefault(); savePart(partForm) }} className="card" style={{ marginBottom: 12 }}>
                 <div className="form-row-2">
