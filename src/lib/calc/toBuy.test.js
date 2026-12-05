@@ -110,3 +110,19 @@ describe('jobToBuySummary', () => {
     expect(jobToBuySummary(null)).toBeNull()
   })
 })
+
+describe('snag IPC parts', () => {
+  const link = (id) => ({ id, quantity_needed: 2, ipc_parts: { part_number: 'A1', name: 'HOSE' } })
+  const snag = { id: 'n1', vehicle_id: MERC, title: 'Leak', status: 'Open', work_order_id: null, snag_ipc_parts: [link('l1')] }
+  it('lists IPC parts of an open snag with no open job', () => {
+    const items = buildToBuy({ snags: [snag] })
+    expect(items).toEqual([expect.objectContaining({ source: 'snag', name: 'HOSE', partNumber: 'A1', qty: 2, snagId: 'n1', snagTitle: 'Leak' })])
+    expect(groupForPage(items).snags).toEqual([expect.objectContaining({ snagId: 'n1', title: 'Leak', items: [expect.any(Object)] })])
+  })
+  it('skips fixed snags and snags whose open job already carries the parts', () => {
+    expect(buildToBuy({ snags: [{ ...snag, status: 'Resolved' }] })).toHaveLength(0)
+    expect(buildToBuy({ workOrders: [brakeJob], snags: [{ ...snag, work_order_id: 'wo1' }] }).filter(i => i.source === 'snag')).toHaveLength(0)
+    // a snag whose job was closed shows its parts again
+    expect(buildToBuy({ workOrders: [closedJob], snags: [{ ...snag, work_order_id: 'wo2' }] })).toHaveLength(1)
+  })
+})

@@ -1,0 +1,36 @@
+/* Add a part (Dec 2026): IPC search or typed part, to a job or the To buy list. */
+.addpart { margin: 14px 0 4px; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
+.addpart-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.addpart-head h3 { margin: 0; font: 800 17px var(--font-display); letter-spacing: 1px; text-transform: uppercase; color: var(--text-strong); }
+.addpart-head .toggle-btn { padding: 6px 12px; font-size: 13px; white-space: nowrap; }
+.addpart-close { margin-left: auto; }
+.addpart-targets { display: flex; flex-wrap: wrap; gap: 8px 14px; }
+.addpart label { display: flex; flex-direction: column; gap: 4px; font-size: 11px; font-weight: 600; letter-spacing: 1.2px; text-transform: uppercase; color: var(--text-muted); }
+.addpart select, .addpart input { padding: 7px 10px; font-size: 14px; min-height: 36px; text-transform: none; letter-spacing: 0; }
+.addpart-targets select { min-width: 220px; max-width: 100%; }
+.addpart-ipc { display: flex; flex-direction: column; gap: 8px; }
+.addpart-ipc > input { width: 100%; max-width: 560px; }
+.addpart-note { margin: 0; font-size: 13px; color: var(--text-muted); }
+.addpart-results { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); max-height: 360px; overflow-y: auto; }
+.addpart-results li { display: flex; align-items: center; gap: 10px; padding: 7px 12px; border-bottom: 1px solid var(--border); }
+.addpart-results li:last-child { border-bottom: none; }
+.addpart-result-main { flex: 1; min-width: 0; display: grid; grid-template-columns: 130px 1fr; column-gap: 12px; align-items: baseline; }
+.addpart-result-main strong { font-size: 13px; color: var(--text-strong); }
+.addpart-result-main span { font-size: 13.5px; color: var(--text); }
+.addpart-result-main small { grid-column: 2; font-size: 12px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.addpart-qty { width: 64px; text-align: right; }
+.addpart-added { border-color: var(--band-green) !important; color: var(--success-strong) !important; }
+.addpart-manual { display: grid; grid-template-columns: minmax(200px, 2fr) minmax(120px, 1fr) 80px 110px auto; gap: 8px 10px; align-items: end; }
+.addpart-submit { width: auto; padding: 8px 22px; font-size: 15px; min-height: 36px; }
+
+@media (max-width: 640px) {
+  .addpart-targets select { min-width: 0; width: 100%; }
+  .addpart-targets label { flex: 1 1 100%; }
+  .addpart-result-main { grid-template-columns: 1fr; }
+  .addpart-result-main small { grid-column: 1; white-space: normal; }
+  .addpart-manual { grid-template-columns: 1fr 1fr; }
+  .addpart-manual .addpart-name { grid-column: 1 / -1; }
+  .addpart-submit { grid-column: 1 / -1; }
+}
+.addpart-add { border-color: var(--accent-fill) !important; color: var(--accent) !important; font-weight: 600; }
+@media (max-width: 640px) { .addpart-qty { width: 52px; } }

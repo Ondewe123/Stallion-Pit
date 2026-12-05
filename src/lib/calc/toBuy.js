@@ -6,6 +6,7 @@
 //            Open / In Progress work order
 //   due    — maintenance_schedules that are overdue or due soon, unless an open work order
 //            already covers them (its parts are then listed under the job instead)
+//   snag   — IPC parts linked to an open snag that has no open work order yet
 //   wanted — parts rows with status 'Wanted' (the Parts log wish list)
 
 import { evaluate, byUrgency } from './maintenance'
@@ -31,7 +32,7 @@ export function lineCost(row) {
 //  - odoBy: { [vehicle_id]: current odometer }
 // Returns items, each { key, source, vehicleId, name, detail, partNumber, brand, qty, cost,
 // jobId, jobTitle, scheduleId, status, remKm, remDays }.
-export function buildToBuy({ workOrders = [], parts = [], schedules = [], odoBy = {}, now } = {}) {
+export function buildToBuy({ workOrders = [], parts = [], schedules = [], snags = [], odoBy = {}, now } = {}) {
   const items = []
   const openJobs = workOrders.filter(w => OPEN_JOB.includes(w.status))
   const jobById = Object.fromEntries(openJobs.map(w => [w.id, w]))
@@ -62,6 +63,18 @@ export function buildToBuy({ workOrders = [], parts = [], schedules = [], odoBy 
       qty: null, cost: null, scheduleId: e.s.id,
       status: e.status, remKm: e.remKm, remDays: e.remDays,
     })
+  }
+
+  for (const n of snags) {
+    if (!OPEN_JOB.includes(n.status) || (n.work_order_id && jobById[n.work_order_id])) continue
+    for (const link of n.snag_ipc_parts || []) {
+      const ipc = link.ipc_parts || {}
+      items.push({
+        key: `snag-${link.id}`, source: 'snag', vehicleId: n.vehicle_id,
+        name: ipc.name || ipc.part_number || 'IPC part', detail: null, partNumber: ipc.part_number || null, brand: null,
+        qty: num(link.quantity_needed), cost: null, snagId: n.id, snagTitle: n.title,
+      })
+    }
   }
 
   for (const p of parts) {
@@ -101,7 +114,8 @@ export function formatSummary(sum) {
 export const itemsForJob = (items, jobId) => items.filter(i => i.source === 'job' && i.jobId === jobId)
 
 // Group items into the page's sections, in the order the page shows them:
-// jobs (one group per job, oldest job first), then due reminders, then the wanted list.
+// jobs (one group per job, oldest job first), then due reminders, then snags without a job,
+// then the wanted list.
 export function groupForPage(items = []) {
   const jobs = new Map()
   for (const i of items.filter(x => x.source === 'job')) {
@@ -112,6 +126,11 @@ export function groupForPage(items = []) {
   return {
     jobs: jobGroups,
     due: items.filter(i => i.source === 'due'),
+    snags: [...items.filter(i => i.source === 'snag').reduce((m, i) => {
+      if (!m.has(i.snagId)) m.set(i.snagId, { snagId: i.snagId, title: i.snagTitle, vehicleId: i.vehicleId, items: [] })
+      m.get(i.snagId).items.push(i)
+      return m
+    }, new Map()).values()],
     wanted: items.filter(i => i.source === 'wanted').sort((a, b) => String(a.name).localeCompare(String(b.name))),
   }
 }

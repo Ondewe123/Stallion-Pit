@@ -1,9 +1,10 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useVehicle } from '../contexts/VehicleContext'
 import { supabase } from '../lib/supabase'
 import { buildToBuy, summarize, groupForPage, countByVehicle } from '../lib/calc/toBuy'
 import { DUE_SOON_KM } from '../lib/calc/maintenance'
+import AddPartPanel from '../components/AddPartPanel'
 import '../styles/tobuy.css'
 
 const WANTED_SHOWN = 8
@@ -47,32 +48,38 @@ function PartRows({ items, showCar, carName }) {
 }
 
 export default function ToBuy() {
-  const { vehicles, selectVehicle } = useVehicle()
+  const { vehicles, activeVehicle, selectVehicle } = useVehicle()
   const navigate = useNavigate()
   const [data, setData] = useState(null)
   const [error, setError] = useState(null)
   const [car, setCar] = useState('all')
   const [showAllWanted, setShowAllWanted] = useState(false)
+  const [openJobs, setOpenJobs] = useState([])
+  const [adding, setAdding] = useState(false)
+  const [reloadKey, setReloadKey] = useState(0)
+  const reload = useCallback(() => setReloadKey(k => k + 1), [])
 
   useEffect(() => {
     let alive = true
     ;(async () => {
-      const [wo, parts, sch, fuel, svc] = await Promise.all([
+      const [wo, parts, sch, fuel, svc, sn] = await Promise.all([
         supabase.from('work_orders').select('id, vehicle_id, title, status, opened_at, work_order_parts(*), work_order_schedule_items(maintenance_schedule_id)'),
         supabase.from('parts').select('id, vehicle_id, part_name, part_number, oem_number, brand, quantity, unit_cost_kes, total_cost_kes, status, work_order_id').eq('status', 'Wanted'),
         supabase.from('maintenance_schedules').select('*'),
         supabase.from('fuel_logs').select('vehicle_id, odometer_km'),
         supabase.from('service_logs').select('vehicle_id, odometer_km'),
+        supabase.from('snags').select('id, vehicle_id, title, status, work_order_id, snag_ipc_parts(id, quantity_needed, ipc_parts(part_number, name))').in('status', ['Open', 'In Progress']),
       ])
       if (!alive) return
-      const failed = [wo, parts, sch, fuel, svc].find(r => r.error)
+      const failed = [wo, parts, sch, fuel, svc, sn].find(r => r.error)
       if (failed) setError('Could not load everything: ' + failed.error.message)
       const odoBy = {}
       for (const r of [...(fuel.data || []), ...(svc.data || [])]) odoBy[r.vehicle_id] = Math.max(odoBy[r.vehicle_id] || 0, Number(r.odometer_km || 0))
-      setData(buildToBuy({ workOrders: wo.data || [], parts: parts.data || [], schedules: sch.data || [], odoBy }))
+      setOpenJobs((wo.data || []).filter(w => ['Open', 'In Progress'].includes(w.status)).map(w => ({ id: w.id, title: w.title, vehicle_id: w.vehicle_id })))
+      setData(buildToBuy({ workOrders: wo.data || [], parts: parts.data || [], schedules: sch.data || [], snags: sn.data || [], odoBy }))
     })()
     return () => { alive = false }
-  }, [])
+  }, [reloadKey])
 
   const carName = (id) => vehicles.find(v => v.id === id)?.name || '—'
   const openOnCar = (vehicleId, path, state) => {
@@ -82,9 +89,12 @@ export default function ToBuy() {
   }
 
   const header = (
-    <div className="page-header">
-      <h2>To buy</h2>
-      <p className="page-sub">Parts for open jobs, due reminders and the wanted list · all cars</p>
+    <div className="page-header tobuy-header">
+      <div>
+        <h2>To buy</h2>
+        <p className="page-sub">Parts for open jobs, due reminders, snags and the wanted list · all cars</p>
+      </div>
+      {data && !adding && <button className="btn-primary tobuy-add-btn" onClick={() => setAdding(true)}>+ Add part</button>}
     </div>
   )
   if (!data) return <div className="page tobuy-page">{header}{error ? <div className="form-error">{error}</div> : <div className="placeholder-card"><p>Loading...</p></div>}</div>
@@ -101,6 +111,11 @@ export default function ToBuy() {
     <div className="page tobuy-page">
       {header}
       {error && <div className="form-error">{error}</div>}
+
+      {adding && (
+        <AddPartPanel vehicles={vehicles} jobs={openJobs} onAdded={reload} onClose={() => setAdding(false)}
+          initialVehicleId={car !== 'all' ? car : activeVehicle?.id} />
+      )}
 
       <div className="tobuy-bar">
         <div className="tobuy-totals" aria-label="Totals">
@@ -158,6 +173,26 @@ export default function ToBuy() {
               </tbody>
             </table>
           </div>
+        </section>
+      )}
+
+      {groups.snags.length > 0 && (
+        <section>
+          <Heading title="Snags without a job" note={<SumNote items={groups.snags.flatMap(g => g.items)} />} />
+          {groups.snags.map(g => (
+            <div key={g.snagId} className="tobuy-group">
+              <div className="tobuy-group-head">
+                <button className="tobuy-link" onClick={() => openOnCar(g.vehicleId, '/snags')}>{g.title}</button>
+                <span>{showCar ? `${carName(g.vehicleId)} · ` : ''}<SumNote items={g.items} /></span>
+              </div>
+              <div className="table-wrapper">
+                <table className="data-table tobuy-table">
+                  <thead><tr><th>Part</th><th className="tobuy-num">Qty</th><th className="tobuy-num">KES</th></tr></thead>
+                  <tbody><PartRows items={g.items} showCar={false} carName={carName} /></tbody>
+                </table>
+              </div>
+            </div>
+          ))}
         </section>
       )}
 
