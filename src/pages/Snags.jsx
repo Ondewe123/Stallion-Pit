@@ -8,6 +8,7 @@ import { formatGbp, formatKes, linkPriceSnapshots, priceSnapshotKey } from '../l
 import { localToday } from '../lib/dates'
 import { sortSnagsBySeverity } from '../lib/calc/snags'
 import '../styles/snags.css'
+import { jobToBuySummary } from '../lib/calc/toBuy'
 import { listRunsForSnags } from '../lib/procedures/api'
 import { queuedRunIds, readQueue, safeStorage } from '../lib/procedures/tickQueue'
 import { loadSnagRuns, loadSnags, saveSnagRuns, saveSnags, withQueuedRuns } from '../lib/snagsCache'
@@ -618,7 +619,7 @@ export default function Snags() {
     try {
       const { data, error } = await supabase
         .from('snags')
-        .select('*, snag_ipc_parts(*, ipc_parts(id, diagram_id, branch, catalog_group, group_name, subgroup, diagram_title, item_no, part_number, replacement_numbers, quantity, name, usage, remarks, source_url, diagram_image_url, price_url))')
+        .select('*, work_orders(id, status, work_order_parts(*)), snag_ipc_parts(*, ipc_parts(id, diagram_id, branch, catalog_group, group_name, subgroup, diagram_title, item_no, part_number, replacement_numbers, quantity, name, usage, remarks, source_url, diagram_image_url, price_url))')
         .eq('vehicle_id', activeVehicle.id)
         .order('reported_at', { ascending: false })
       if (error) throw error
@@ -926,6 +927,9 @@ export default function Snags() {
                   {[log.status, `reported ${log.reported_at}`, log.odometer_km ? `${Number(log.odometer_km).toLocaleString()} km` : null,
                     log.resolved_at ? `resolved ${log.resolved_at}` : null].filter(Boolean).join(' · ')}
                 </div>
+                {active && jobToBuySummary(log.work_orders) && (
+                  <div className="job-card-meta job-card-tobuy">{jobToBuySummary(log.work_orders)}</div>
+                )}
                 {(log.suspected_system || (log.conditions && log.conditions.length > 0)) && (
                   <div className="job-card-meta">
                     {[log.suspected_system, (log.conditions || []).join(', ')].filter(Boolean).join(' · ')}

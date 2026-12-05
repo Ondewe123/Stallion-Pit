@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { useVehicle } from '../contexts/VehicleContext'
 import { supabase } from '../lib/supabase'
 import { computeWarrantyUntil, warrantyStatus } from '../lib/calc/parts'
@@ -250,6 +251,7 @@ function PartForm({ initial = EMPTY_FORM, onSave, onCancel, saving, lastOdometer
 
 export default function PartsLog() {
   const { activeVehicle } = useVehicle()
+  const navigate = useNavigate()
   const [logs, setLogs] = useState([])
   const [loading, setLoading] = useState(true)
   const [view, setView] = useState('list')   // list | add | edit
@@ -393,10 +395,13 @@ export default function PartsLog() {
           <h2>Parts Log</h2>
           <p className="page-sub">{activeVehicle.name} · {activeVehicle.year} {activeVehicle.make} {activeVehicle.model}</p>
         </div>
-        <button className="btn-primary" style={{ width: 'auto', padding: '10px 24px' }}
-          onClick={() => setView('add')}>
-          + Log Part
-        </button>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <button className="btn-secondary" onClick={() => navigate('/to-buy')}>To buy list</button>
+          <button className="btn-primary" style={{ width: 'auto', padding: '10px 24px' }}
+            onClick={() => setView('add')}>
+            + Log Part
+          </button>
+        </div>
       </div>
       {listError && <div className="form-error">{listError}</div>}
 
