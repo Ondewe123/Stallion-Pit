@@ -60,6 +60,12 @@ export function buildClosePlan(wo, woParts = [], scheduleItems = [], snags = [],
       _woPartId: p.id,
     }))
 
+  // 2b. fitted lines already bought from the To buy page (parts_id set before close): their
+  //     Purchased parts row becomes Fitted, so the Parts log shows it on the car
+  const fitLinked = (woParts || [])
+    .filter(p => p.status === 'Fitted' && p.parts_id)
+    .map(p => ({ id: p.parts_id, patch: { status: 'Fitted', odometer_km: odo } }))
+
   // 3. complete each linked schedule item (set last-done, recompute next-due)
   const scheduleUpdates = (scheduleItems || []).map(si => {
     const recomputed = computeNextDue({
@@ -91,7 +97,7 @@ export function buildClosePlan(wo, woParts = [], scheduleItems = [], snags = [],
     patch: { status: 'Closed', completed_at: completedAt, closed_by: wo.closed_by ?? null },
   }
 
-  return { serviceLog, serviceLogId, partsRows, scheduleUpdates, snagUpdates, woUpdate, completedAt }
+  return { serviceLog, serviceLogId, partsRows, fitLinked, scheduleUpdates, snagUpdates, woUpdate, completedAt }
 }
 
 // A fitted part can reach the parts table and then fail to be linked back (parts_id never set).

@@ -30,9 +30,12 @@ export function lineCost(row) {
 //  - parts: parts rows (only status 'Wanted' are used)
 //  - schedules: maintenance_schedules rows
 //  - odoBy: { [vehicle_id]: current odometer }
+//  - bought: { due: Set, snag: Set } from boughtFromParts — reminders / snag parts already bought
 // Returns items, each { key, source, vehicleId, name, detail, partNumber, brand, qty, cost,
 // jobId, jobTitle, scheduleId, status, remKm, remDays }.
-export function buildToBuy({ workOrders = [], parts = [], schedules = [], snags = [], odoBy = {}, now } = {}) {
+export function buildToBuy({ workOrders = [], parts = [], schedules = [], snags = [], odoBy = {}, now, bought } = {}) {
+  const boughtDue = bought?.due || new Set()
+  const boughtSnag = bought?.snag || new Set()
   const items = []
   const openJobs = workOrders.filter(w => OPEN_JOB.includes(w.status))
   const jobById = Object.fromEntries(openJobs.map(w => [w.id, w]))
@@ -52,7 +55,7 @@ export function buildToBuy({ workOrders = [], parts = [], schedules = [], snags 
   }
 
   const due = schedules
-    .filter(s => s.is_active !== false && !coveredSchedules.has(s.id))
+    .filter(s => s.is_active !== false && !coveredSchedules.has(s.id) && !boughtDue.has(s.id))
     .map(s => ({ s, ...evaluate(s, odoBy[s.vehicle_id], { now }) }))
     .filter(e => e.status === 'overdue' || e.status === 'soon')
     .sort((a, b) => byUrgency({ ...a, priority: a.s.priority }, { ...b, priority: b.s.priority }))
@@ -68,6 +71,7 @@ export function buildToBuy({ workOrders = [], parts = [], schedules = [], snags 
   for (const n of snags) {
     if (!OPEN_JOB.includes(n.status) || (n.work_order_id && jobById[n.work_order_id])) continue
     for (const link of n.snag_ipc_parts || []) {
+      if (boughtSnag.has(link.id)) continue
       const ipc = link.ipc_parts || {}
       items.push({
         key: `snag-${link.id}`, source: 'snag', vehicleId: n.vehicle_id,

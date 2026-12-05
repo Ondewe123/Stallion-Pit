@@ -5,6 +5,7 @@ import { supabase } from '../lib/supabase'
 import { buildToBuy, summarize, groupForPage, countByVehicle } from '../lib/calc/toBuy'
 import { DUE_SOON_KM } from '../lib/calc/maintenance'
 import AddPartPanel from '../components/AddPartPanel'
+import { buyDefaults, buildBuyWrites, boughtFromParts } from '../lib/calc/buyPart'
 import '../styles/tobuy.css'
 
 const WANTED_SHOWN = 8
@@ -33,8 +34,71 @@ function SumNote({ items }) {
   return <>{s.count} {s.count === 1 ? 'item' : 'items'}{s.priced ? ` · KES ${kes(s.total)}` : ''}{s.unpriced ? ` · ${s.unpriced} not priced` : ''}</>
 }
 
-function PartRows({ items, showCar, carName }) {
-  return items.map(i => (
+const todayStr = () => new Date().toLocaleDateString('en-CA')
+
+// Inline "Bought" form: how many, KES each, shop, date (and the part name for a reminder).
+function BuyForm({ item, cols, shops, onDone, onCancel }) {
+  const [f, setF] = useState(() => ({ ...buyDefaults(item), date: todayStr() }))
+  const [err, setErr] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const set = (k) => (e) => setF(x => ({ ...x, [k]: e.target.value }))
+  const save = async (e) => {
+    e.preventDefault()
+    let w
+    try { w = buildBuyWrites(item, f, todayStr()) } catch (x) { return setErr(x.message) }
+    setBusy(true); setErr(null)
+    try {
+      if (w.updatePart) {
+        const { error } = await supabase.from('parts').update(w.updatePart.patch).eq('id', w.updatePart.id)
+        if (error) throw error
+      }
+      if (w.insertPart) {
+        const { data, error } = await supabase.from('parts').insert([w.insertPart]).select('id').single()
+        if (error) throw error
+        if (w.updateWoPart) {
+          const { error: e2 } = await supabase.from('work_order_parts').update({ ...w.updateWoPart.patch, parts_id: data.id }).eq('id', w.updateWoPart.id)
+          if (e2) throw e2
+        }
+      }
+      onDone()
+    } catch (x) {
+      setErr('Could not save: ' + (x?.message || x)); setBusy(false)
+    }
+  }
+  return (
+    <tr className="tobuy-buy-row">
+      <td colSpan={cols}>
+        <form className="tobuy-buy" onSubmit={save}>
+          {item.source === 'due' && (
+            <label className="tobuy-buy-name">Part<input value={f.name} onChange={set('name')} required /></label>
+          )}
+          <label>Qty<input type="number" min="0" step="any" inputMode="decimal" value={f.qty} onChange={set('qty')} required /></label>
+          <label>KES each<input type="number" min="0" step="any" inputMode="decimal" value={f.unitKes ?? ''} onChange={set('unitKes')} placeholder="price" /></label>
+          <label>Shop<input list="tobuy-shops" value={f.shop} onChange={set('shop')} placeholder="where" /></label>
+          <label>Date<input type="date" value={f.date} onChange={set('date')} required /></label>
+          <div className="tobuy-buy-actions">
+            <button type="button" className="btn-secondary" onClick={onCancel} disabled={busy}>Cancel</button>
+            <button type="submit" className="btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save as bought'}</button>
+          </div>
+          {err && <div className="form-error">{err}</div>}
+          <datalist id="tobuy-shops">{shops.map(x => <option key={x} value={x} />)}</datalist>
+        </form>
+      </td>
+    </tr>
+  )
+}
+
+function BuyButton({ item, buying, onBuy }) {
+  return (
+    <td className="tobuy-act">
+      {buying !== item.key && <button className="row-btn tobuy-bought-btn" onClick={() => onBuy(item.key)}>Bought</button>}
+    </td>
+  )
+}
+
+function PartRows({ items, showCar, carName, buy }) {
+  const cols = showCar ? 5 : 4
+  return items.map(i => [
     <tr key={i.key}>
       <td className="primary tobuy-part">
         {i.name}
@@ -43,8 +107,10 @@ function PartRows({ items, showCar, carName }) {
       {showCar && <td className="tobuy-car">{carName(i.vehicleId)}</td>}
       <td className="mono tobuy-num" data-label="Qty">{qty(i.qty)}</td>
       <td className={`mono tobuy-num${i.cost == null ? ' tobuy-unpriced' : ''}`} data-label="KES">{i.cost == null ? 'not priced' : kes(i.cost)}</td>
-    </tr>
-  ))
+      <BuyButton item={i} buying={buy.key} onBuy={buy.start} />
+    </tr>,
+    buy.key === i.key && <BuyForm key={`${i.key}-buy`} item={i} cols={cols} shops={buy.shops} onDone={buy.done} onCancel={buy.cancel} />,
+  ])
 }
 
 export default function ToBuy() {
@@ -58,30 +124,42 @@ export default function ToBuy() {
   const [adding, setAdding] = useState(false)
   const [reloadKey, setReloadKey] = useState(0)
   const reload = useCallback(() => setReloadKey(k => k + 1), [])
+  const [buyingKey, setBuyingKey] = useState(null)
+  const [shops, setShops] = useState([])
+  const [justBought, setJustBought] = useState(null)
 
   useEffect(() => {
     let alive = true
     ;(async () => {
-      const [wo, parts, sch, fuel, svc, sn] = await Promise.all([
+      const [wo, parts, sch, fuel, svc, sn, got] = await Promise.all([
         supabase.from('work_orders').select('id, vehicle_id, title, status, opened_at, work_order_parts(*), work_order_schedule_items(maintenance_schedule_id)'),
         supabase.from('parts').select('id, vehicle_id, part_name, part_number, oem_number, brand, quantity, unit_cost_kes, total_cost_kes, status, work_order_id').eq('status', 'Wanted'),
         supabase.from('maintenance_schedules').select('*'),
         supabase.from('fuel_logs').select('vehicle_id, odometer_km'),
         supabase.from('service_logs').select('vehicle_id, odometer_km'),
         supabase.from('snags').select('id, vehicle_id, title, status, work_order_id, snag_ipc_parts(id, quantity_needed, ipc_parts(part_number, name))').in('status', ['Open', 'In Progress']),
+        supabase.from('parts').select('status, notes, purchased_at, supplier').in('status', ['Purchased', 'In Stock', 'Fitted']).order('purchased_at', { ascending: false }).limit(500),
       ])
       if (!alive) return
-      const failed = [wo, parts, sch, fuel, svc, sn].find(r => r.error)
+      const failed = [wo, parts, sch, fuel, svc, sn, got].find(r => r.error)
       if (failed) setError('Could not load everything: ' + failed.error.message)
       const odoBy = {}
       for (const r of [...(fuel.data || []), ...(svc.data || [])]) odoBy[r.vehicle_id] = Math.max(odoBy[r.vehicle_id] || 0, Number(r.odometer_km || 0))
       setOpenJobs((wo.data || []).filter(w => ['Open', 'In Progress'].includes(w.status)).map(w => ({ id: w.id, title: w.title, vehicle_id: w.vehicle_id })))
-      setData(buildToBuy({ workOrders: wo.data || [], parts: parts.data || [], schedules: sch.data || [], snags: sn.data || [], odoBy }))
+      setShops([...new Set((got.data || []).map(p => p.supplier?.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b)))
+      const bought = boughtFromParts(got.data || [], sch.data || [])
+      setData(buildToBuy({ workOrders: wo.data || [], parts: parts.data || [], schedules: sch.data || [], snags: sn.data || [], odoBy, bought }))
     })()
     return () => { alive = false }
   }, [reloadKey])
 
   const carName = (id) => vehicles.find(v => v.id === id)?.name || '—'
+  const buy = {
+    key: buyingKey, shops,
+    start: (key) => { setBuyingKey(key); setJustBought(null) },
+    cancel: () => setBuyingKey(null),
+    done: () => { setJustBought(data.find(i => i.key === buyingKey)?.name || 'Part'); setBuyingKey(null); reload() },
+  }
   const openOnCar = (vehicleId, path, state) => {
     const v = vehicles.find(x => x.id === vehicleId)
     if (v) selectVehicle(v)
@@ -111,6 +189,7 @@ export default function ToBuy() {
     <div className="page tobuy-page">
       {header}
       {error && <div className="form-error">{error}</div>}
+      {justBought && <div className="tobuy-flash" role="status">{justBought} saved as bought. It is in the Parts log as Purchased.</div>}
 
       {adding && (
         <AddPartPanel vehicles={vehicles} jobs={openJobs} onAdded={reload} onClose={() => setAdding(false)}
@@ -144,8 +223,8 @@ export default function ToBuy() {
               </div>
               <div className="table-wrapper">
                 <table className="data-table tobuy-table">
-                  <thead><tr><th>Part</th><th className="tobuy-num">Qty</th><th className="tobuy-num">KES</th></tr></thead>
-                  <tbody><PartRows items={g.items} showCar={false} carName={carName} /></tbody>
+                  <thead><tr><th>Part</th><th className="tobuy-num">Qty</th><th className="tobuy-num">KES</th><th className="tobuy-act"><span className="sr-only">Bought</span></th></tr></thead>
+                  <tbody><PartRows items={g.items} showCar={false} carName={carName} buy={buy} /></tbody>
                 </table>
               </div>
             </div>
@@ -158,9 +237,9 @@ export default function ToBuy() {
           <Heading title="Due reminders" note={`${groups.due.length} due · parts as listed on the reminder`} />
           <div className="table-wrapper">
             <table className="data-table tobuy-table">
-              <thead><tr><th>Reminder</th>{showCar && <th>Car</th>}<th>Parts to buy</th><th>When</th></tr></thead>
+              <thead><tr><th>Reminder</th>{showCar && <th>Car</th>}<th>Parts to buy</th><th>When</th><th className="tobuy-act"><span className="sr-only">Bought</span></th></tr></thead>
               <tbody>
-                {groups.due.map(i => (
+                {groups.due.map(i => [
                   <tr key={i.key}>
                     <td className="primary tobuy-part">
                       <button className="tobuy-link" onClick={() => openOnCar(i.vehicleId, '/maintenance')}>{i.name}</button>
@@ -168,8 +247,10 @@ export default function ToBuy() {
                     {showCar && <td className="tobuy-car">{carName(i.vehicleId)}</td>}
                     <td className={`tobuy-detail${i.detail ? '' : ' tobuy-unpriced'}`}>{i.detail || 'No parts listed yet. Add them on the reminder.'}</td>
                     <td className="tobuy-when"><span className={`badge ${i.status === 'overdue' ? 'badge-red' : 'badge-amber'}`}>{dueText(i)}</span></td>
-                  </tr>
-                ))}
+                    <BuyButton item={i} buying={buy.key} onBuy={buy.start} />
+                  </tr>,
+                  buy.key === i.key && <BuyForm key={`${i.key}-buy`} item={i} cols={showCar ? 5 : 4} shops={shops} onDone={buy.done} onCancel={buy.cancel} />,
+                ])}
               </tbody>
             </table>
           </div>
@@ -187,8 +268,8 @@ export default function ToBuy() {
               </div>
               <div className="table-wrapper">
                 <table className="data-table tobuy-table">
-                  <thead><tr><th>Part</th><th className="tobuy-num">Qty</th><th className="tobuy-num">KES</th></tr></thead>
-                  <tbody><PartRows items={g.items} showCar={false} carName={carName} /></tbody>
+                  <thead><tr><th>Part</th><th className="tobuy-num">Qty</th><th className="tobuy-num">KES</th><th className="tobuy-act"><span className="sr-only">Bought</span></th></tr></thead>
+                  <tbody><PartRows items={g.items} showCar={false} carName={carName} buy={buy} /></tbody>
                 </table>
               </div>
             </div>
@@ -201,8 +282,8 @@ export default function ToBuy() {
           <Heading title="Wanted list" note={<>not tied to a job · <SumNote items={groups.wanted} /></>} />
           <div className="table-wrapper">
             <table className="data-table tobuy-table">
-              <thead><tr><th>Part</th>{showCar && <th>Car</th>}<th className="tobuy-num">Qty</th><th className="tobuy-num">KES</th></tr></thead>
-              <tbody><PartRows items={wantedShown} showCar={showCar} carName={carName} /></tbody>
+              <thead><tr><th>Part</th>{showCar && <th>Car</th>}<th className="tobuy-num">Qty</th><th className="tobuy-num">KES</th><th className="tobuy-act"><span className="sr-only">Bought</span></th></tr></thead>
+              <tbody><PartRows items={wantedShown} showCar={showCar} carName={carName} buy={buy} /></tbody>
             </table>
           </div>
           {groups.wanted.length > WANTED_SHOWN && (

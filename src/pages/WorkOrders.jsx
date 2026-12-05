@@ -254,6 +254,11 @@ export default function WorkOrders() {
         const { error: e2b } = await supabase.from('work_order_parts').update({ parts_id: partId }).eq('id', _woPartId)
         if (e2b) return await fail('Linking part ' + row.part_name + ': ' + e2b.message)
       }
+      // 2b. parts bought earlier from the To buy page: Purchased → Fitted
+      for (const fl of plan.fitLinked) {
+        const { error: eFit } = await supabase.from('parts').update(fl.patch).eq('id', fl.id)
+        if (eFit) return await fail('Marking a bought part fitted: ' + eFit.message)
+      }
       // 3. schedule completions
       for (const su of plan.scheduleUpdates) {
         const { error: e3 } = await supabase.from('maintenance_schedules').update(su.patch).eq('id', su.id)
@@ -406,7 +411,7 @@ export default function WorkOrders() {
                     {parts.map(p => (
                       <tr key={p.id}>
                         <td className="primary">{p.part_name}{p.brand && <div style={{ fontSize: 11, color: 'var(--text-faint)' }}>{p.brand} {p.part_number}</div>}</td>
-                        <td><span className={`badge ${p.status === 'Fitted' ? 'badge-green' : 'badge-amber'}`}>{p.status}</span></td>
+                        <td><span className={`badge ${p.status === 'Fitted' ? 'badge-green' : p.parts_id ? 'badge-gold' : 'badge-amber'}`}>{p.status === 'Planned' && p.parts_id ? 'Bought' : p.status}</span></td>
                         <td>{p.quantity}</td>
                         <td className="mono">{kes(p.total_cost_kes)}</td>
                         <td>{!isClosed && <div className="row-actions">
