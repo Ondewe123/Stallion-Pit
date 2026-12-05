@@ -4,7 +4,7 @@ import { buildToBuy } from './toBuy'
 
 const SCH = '11111111-1111-1111-1111-111111111111'
 const LINK = '22222222-2222-2222-2222-222222222222'
-const wanted = { key: 'wanted-p1', source: 'wanted', vehicleId: 'v1', name: 'Wiper', partId: 'p1', qty: 2, cost: 1000 }
+const wanted = { key: 'wanted-p1', source: 'wish', vehicleId: 'v1', name: 'Wiper', partId: 'p1', qty: 2, cost: 1000 }
 const job = { key: 'job-w1', source: 'job', vehicleId: 'v1', name: 'Pads', partNumber: 'A1', brand: 'ATE', jobId: 'j1', qty: 1, cost: null }
 const due = { key: `due-${SCH}`, source: 'due', vehicleId: 'v1', name: 'Spark Plugs', scheduleId: SCH, detail: 'Spark plug x4, NON-RESISTOR: NGK BCP6E. Alternatives...' }
 const snag = { key: `snag-${LINK}`, source: 'snag', vehicleId: 'v1', name: 'Hose', partNumber: 'H1', snagId: 's1', qty: 1, cost: null }

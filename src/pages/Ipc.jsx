@@ -211,7 +211,7 @@ export default function Ipc() {
       setAssignMessage({ type: 'error', text: addError.message })
       return
     }
-    const where = target === 'wanted' ? 'the To buy list' : `job "${openJobs.find(j => j.id === target)?.title || ''}"`
+    const where = target === 'wanted' ? 'the wish list' : `job "${openJobs.find(j => j.id === target)?.title || ''}"`
     setAssignMessage({ type: 'success', text: `Added ${input.qty} × ${part.part_number} to ${where}.` })
   }
 
@@ -464,9 +464,9 @@ export default function Ipc() {
                               <select
                                 value={buyTargets[part.id] || 'wanted'}
                                 onChange={e => setBuyTargets(current => ({ ...current, [part.id]: e.target.value }))}
-                                title="Add this part to the To buy list or an open job"
+                                title="Add this part to an open job or the wish list"
                               >
-                                <option value="wanted">To buy list</option>
+                                <option value="wanted">Wish list</option>
                                 {openJobs.map(job => <option key={job.id} value={job.id}>Job: {job.title}</option>)}
                               </select>
                               <button className="row-btn" onClick={() => addPartToBuy(part)} disabled={addingPartId === part.id}>

@@ -2,13 +2,13 @@ import { useState, useEffect, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useVehicle } from '../contexts/VehicleContext'
 import { supabase } from '../lib/supabase'
-import { buildToBuy, summarize, groupForPage, countByVehicle } from '../lib/calc/toBuy'
+import { buildToBuy, summarize, groupForPage, countByVehicle, toBuyOnly } from '../lib/calc/toBuy'
 import { DUE_SOON_KM } from '../lib/calc/maintenance'
 import AddPartPanel from '../components/AddPartPanel'
 import { buyDefaults, buildBuyWrites, boughtFromParts } from '../lib/calc/buyPart'
 import '../styles/tobuy.css'
 
-const WANTED_SHOWN = 8
+const WISH_SHOWN = 8
 const kes = (n) => (n == null ? '—' : Math.round(n).toLocaleString('en-US'))
 const qty = (q) => (q == null ? '—' : Number(q).toLocaleString('en-US'))
 
@@ -96,6 +96,44 @@ function BuyButton({ item, buying, onBuy }) {
   )
 }
 
+// Wish list row: not to buy until it is on a job, so it offers "Add to job" instead of Bought.
+function WishRow({ item, showCar, carName, jobs, onLinked, onNewJob }) {
+  const carJobs = jobs.filter(j => j.vehicle_id === item.vehicleId)
+  const [jobId, setJobId] = useState(carJobs[0]?.id || '')
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState(null)
+  const link = async () => {
+    if (!jobId) return
+    setBusy(true); setErr(null)
+    const { error } = await supabase.from('parts').update({ work_order_id: jobId }).eq('id', item.partId)
+    if (error) { setErr(error.message); setBusy(false); return }
+    onLinked(item.name, carJobs.find(j => j.id === jobId)?.title)
+  }
+  return (
+    <tr>
+      <td className="primary tobuy-part">
+        {item.name}
+        {(item.brand || item.partNumber) && <div className="tobuy-sub mono">{[item.brand, item.partNumber].filter(Boolean).join(' ')}</div>}
+        {err && <div className="form-error">{err}</div>}
+      </td>
+      {showCar && <td className="tobuy-car">{carName(item.vehicleId)}</td>}
+      <td className="mono tobuy-num" data-label="Qty">{qty(item.qty)}</td>
+      <td className="tobuy-wish-act">
+        {carJobs.length ? (
+          <span className="tobuy-wish-link">
+            <select value={jobId} onChange={e => setJobId(e.target.value)} aria-label={`Job for ${item.name}`}>
+              {carJobs.map(j => <option key={j.id} value={j.id}>{j.title}</option>)}
+            </select>
+            <button className="row-btn" onClick={link} disabled={busy}>{busy ? 'Adding…' : 'Add to job'}</button>
+          </span>
+        ) : (
+          <button className="row-btn" onClick={() => onNewJob(item.vehicleId)}>No open job · create one</button>
+        )}
+      </td>
+    </tr>
+  )
+}
+
 function PartRows({ items, showCar, carName, buy }) {
   const cols = showCar ? 5 : 4
   return items.map(i => [
@@ -119,7 +157,7 @@ export default function ToBuy() {
   const [data, setData] = useState(null)
   const [error, setError] = useState(null)
   const [car, setCar] = useState('all')
-  const [showAllWanted, setShowAllWanted] = useState(false)
+  const [showAllWish, setShowAllWish] = useState(false)
   const [openJobs, setOpenJobs] = useState([])
   const [adding, setAdding] = useState(false)
   const [reloadKey, setReloadKey] = useState(0)
@@ -158,7 +196,7 @@ export default function ToBuy() {
     key: buyingKey, shops,
     start: (key) => { setBuyingKey(key); setJustBought(null) },
     cancel: () => setBuyingKey(null),
-    done: () => { setJustBought(data.find(i => i.key === buyingKey)?.name || 'Part'); setBuyingKey(null); reload() },
+    done: () => { setJustBought(`${data.find(i => i.key === buyingKey)?.name || 'Part'} saved as bought. It is in the Parts log as Purchased.`); setBuyingKey(null); reload() },
   }
   const openOnCar = (vehicleId, path, state) => {
     const v = vehicles.find(x => x.id === vehicleId)
@@ -170,26 +208,31 @@ export default function ToBuy() {
     <div className="page-header tobuy-header">
       <div>
         <h2>To buy</h2>
-        <p className="page-sub">Parts for open jobs, due reminders, snags and the wanted list · all cars</p>
+        <p className="page-sub">Parts for open jobs, due reminders and snags · all cars · the wish list waits until a part is on a job</p>
       </div>
       {data && !adding && <button className="btn-primary tobuy-add-btn" onClick={() => setAdding(true)}>+ Add part</button>}
     </div>
   )
   if (!data) return <div className="page tobuy-page">{header}{error ? <div className="form-error">{error}</div> : <div className="placeholder-card"><p>Loading...</p></div>}</div>
 
-  const counts = countByVehicle(data)
+  const buyAll = toBuyOnly(data)
+  const counts = countByVehicle(buyAll)
+  const wishCounts = countByVehicle(data.filter(i => i.source === 'wish'))
   const shown = car === 'all' ? data : data.filter(i => i.vehicleId === car)
   const groups = groupForPage(shown)
-  const total = summarize(shown)
+  const buyShown = toBuyOnly(shown)
+  const total = summarize(buyShown)
   const showCar = car === 'all'
-  const wantedShown = showAllWanted ? groups.wanted : groups.wanted.slice(0, WANTED_SHOWN)
-  const carsWithItems = vehicles.filter(v => counts[v.id])
+  const wishShown = showAllWish ? groups.wish : groups.wish.slice(0, WISH_SHOWN)
+  const carsWithItems = vehicles.filter(v => counts[v.id] || wishCounts[v.id])
+  const onLinked = (name, title) => { setJustBought(`${name} added to job "${title}". It is now on the To buy list.`); reload() }
+  const onNewJob = (vehicleId) => openOnCar(vehicleId, '/work-orders')
 
   return (
     <div className="page tobuy-page">
       {header}
       {error && <div className="form-error">{error}</div>}
-      {justBought && <div className="tobuy-flash" role="status">{justBought} saved as bought. It is in the Parts log as Purchased.</div>}
+      {justBought && <div className="tobuy-flash" role="status">{justBought}</div>}
 
       {adding && (
         <AddPartPanel vehicles={vehicles} jobs={openJobs} onAdded={reload} onClose={() => setAdding(false)}
@@ -203,14 +246,14 @@ export default function ToBuy() {
           <div className={total.unpriced ? 'tobuy-warn' : ''}><strong>{total.unpriced}</strong><span>not priced</span></div>
         </div>
         <div className="tobuy-cars" role="group" aria-label="Car">
-          <button className={`row-btn ${car === 'all' ? 'tobuy-car-active' : ''}`} onClick={() => setCar('all')}>All cars <b>{data.length}</b></button>
+          <button className={`row-btn ${car === 'all' ? 'tobuy-car-active' : ''}`} onClick={() => setCar('all')}>All cars <b>{buyAll.length}</b></button>
           {carsWithItems.map(v => (
-            <button key={v.id} className={`row-btn ${car === v.id ? 'tobuy-car-active' : ''}`} onClick={() => setCar(v.id)}>{v.name} <b>{counts[v.id]}</b></button>
+            <button key={v.id} className={`row-btn ${car === v.id ? 'tobuy-car-active' : ''}`} onClick={() => setCar(v.id)}>{v.name} <b>{counts[v.id] || 0}</b></button>
           ))}
         </div>
       </div>
 
-      {shown.length === 0 && <div className="placeholder-card"><p>Nothing to buy{car === 'all' ? '' : ` for ${carName(car)}`}. Parts appear here when you plan them on a job, a reminder comes due, or you log a part as Wanted.</p></div>}
+      {buyShown.length === 0 && <div className="placeholder-card"><p>Nothing to buy{car === 'all' ? '' : ` for ${carName(car)}`}. Parts appear here when you plan them on a job, a reminder comes due, or a snag lists IPC parts.{groups.wish.length ? ' Wish list parts appear once you add them to a job.' : ''}</p></div>}
 
       {groups.jobs.length > 0 && (
         <section>
@@ -277,18 +320,19 @@ export default function ToBuy() {
         </section>
       )}
 
-      {groups.wanted.length > 0 && (
-        <section>
-          <Heading title="Wanted list" note={<>not tied to a job · <SumNote items={groups.wanted} /></>} />
+      {groups.wish.length > 0 && (
+        <section className="tobuy-wish">
+          <Heading title="Wish list" note={`${groups.wish.length} not on a job · not counted above`} />
+          <p className="tobuy-wish-note">Not to buy yet. Add a part to a job and it moves up to the job's list, with a Bought button.</p>
           <div className="table-wrapper">
             <table className="data-table tobuy-table">
-              <thead><tr><th>Part</th>{showCar && <th>Car</th>}<th className="tobuy-num">Qty</th><th className="tobuy-num">KES</th><th className="tobuy-act"><span className="sr-only">Bought</span></th></tr></thead>
-              <tbody><PartRows items={wantedShown} showCar={showCar} carName={carName} buy={buy} /></tbody>
+              <thead><tr><th>Part</th>{showCar && <th>Car</th>}<th className="tobuy-num">Qty</th><th className="tobuy-act">Job</th></tr></thead>
+              <tbody>{wishShown.map(i => <WishRow key={i.key} item={i} showCar={showCar} carName={carName} jobs={openJobs} onLinked={onLinked} onNewJob={onNewJob} />)}</tbody>
             </table>
           </div>
-          {groups.wanted.length > WANTED_SHOWN && (
-            <button className="row-btn tobuy-more" onClick={() => setShowAllWanted(s => !s)}>
-              {showAllWanted ? 'Show fewer' : `Show all ${groups.wanted.length} (${groups.wanted.length - WANTED_SHOWN} more)`}
+          {groups.wish.length > WISH_SHOWN && (
+            <button className="row-btn tobuy-more" onClick={() => setShowAllWish(s => !s)}>
+              {showAllWish ? 'Show fewer' : `Show all ${groups.wish.length} (${groups.wish.length - WISH_SHOWN} more)`}
             </button>
           )}
         </section>
