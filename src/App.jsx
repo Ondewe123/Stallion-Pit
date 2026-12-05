@@ -9,6 +9,7 @@ import Fleet from './pages/Fleet'
 import FuelLog from './pages/FuelLog'
 import ServiceLog from './pages/ServiceLog'
 import PartsLog from './pages/PartsLog'
+import ToBuy from './pages/ToBuy'
 import Maintenance from './pages/Maintenance'
 import Templates from './pages/Templates'
 import WorkOrders from './pages/WorkOrders'
@@ -51,6 +52,7 @@ function AppRoutes() {
         <Route path="fuel" element={<FuelLog />} />
         <Route path="service" element={<ServiceLog />} />
         <Route path="parts" element={<PartsLog />} />
+        <Route path="to-buy" element={<ToBuy />} />
         <Route path="ipc" element={<Ipc />} />
         <Route path="maintenance" element={<Maintenance />} />
         <Route path="templates" element={<Templates />} />

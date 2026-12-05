@@ -5,6 +5,7 @@ import { supabase } from '../lib/supabase'
 import { buildClosePlan, matchExistingPart } from '../lib/calc/workorders'
 import { toWorkOrderPartRows } from '../lib/ipc/snagParts'
 import { localToday } from '../lib/dates'
+import { jobToBuySummary } from '../lib/calc/toBuy'
 
 const STATUS_BADGE = { Open: 'badge-amber', 'In Progress': 'badge-gold', Closed: 'badge-green', Cancelled: 'badge' }
 const STATUSES = ['Open', 'In Progress', 'Closed', 'Cancelled']
@@ -272,6 +273,15 @@ export default function WorkOrders() {
     }
   }
 
+  // entry point from the To buy page: state.openJob = work order id
+  useEffect(() => {
+    const id = location.state?.openJob
+    if (id && view === 'list' && !loading) {
+      navigate(location.pathname, { replace: true, state: {} }) // clear so it doesn't re-fire
+      queueMicrotask(() => openEditor(id)) // async like every other load; keeps setState out of the effect body
+    }
+  }, [location, view, loading, navigate, openEditor])
+
   // entry point from Snags: ?create + state.snag
   useEffect(() => {
     const st = location.state
@@ -356,7 +366,7 @@ export default function WorkOrders() {
 
             {/* parts */}
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <h3>Parts</h3>
+              <h3>Parts{jobToBuySummary(wo) && <span style={{ fontSize: 13, fontWeight: 500, color: 'var(--text-muted)', textTransform: 'none', letterSpacing: 0 }}> · {jobToBuySummary(wo)}</span>}</h3>
               {!isClosed && <button className="row-btn" onClick={() => setPartForm({ ...EMPTY_PART })}>+ Part</button>}
             </div>
             {partForm && (
@@ -426,7 +436,7 @@ export default function WorkOrders() {
           : (
             <div className="table-wrapper">
               <table className="data-table">
-                <thead><tr><th>Job</th><th>Status</th><th>Opened</th><th>Labour+Parts</th><th></th></tr></thead>
+                <thead><tr><th>Job</th><th>Status</th><th>To buy</th><th>Opened</th><th>Labour+Parts</th><th></th></tr></thead>
                 <tbody>
                   {shown.map(o => {
                     const pTotal = (o.work_order_parts || []).filter(p => p.status === 'Fitted').reduce((s, p) => s + Number(p.total_cost_kes || 0), 0)
@@ -434,6 +444,7 @@ export default function WorkOrders() {
                       <tr key={o.id} style={{ cursor: 'pointer' }} onClick={() => openEditor(o.id)}>
                         <td className="primary">{o.title}{o.category && <div style={{ fontSize: 11, color: 'var(--text-faint)' }}>{o.category}</div>}</td>
                         <td><span className={`badge ${STATUS_BADGE[o.status]}`}>{o.status}</span></td>
+                        <td style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>{jobToBuySummary(o) || '—'}</td>
                         <td className="mono" style={{ fontSize: 12 }}>{o.opened_at}</td>
                         <td className="mono" style={{ fontSize: 12 }}>{kes(Number(o.labour_cost_kes || 0) + pTotal)}</td>
                         <td><button className="row-btn" onClick={() => openEditor(o.id)}>Open →</button></td>

@@ -7,12 +7,15 @@ import { correctedConsumption as consumption, economyTotals } from '../lib/calc/
 import { economyFigures } from '../lib/calc/economyBands'
 import Speedometer from '../components/Gauges/Speedometer'
 import { sortSnagsBySeverity } from '../lib/calc/snags'
+import { jobToBuySummary } from '../lib/calc/toBuy'
 import { kmThisMonth, avgKmPerMonth } from '../lib/calc/distance'
 import { fuelUsedByVehicle, fuelPeriods } from '../lib/calc/fuelUsage'
 import '../styles/dashboard.css'
 
 const kes = (n) => Number(n || 0).toLocaleString()
 const ACTIVE_SNAG = ['Open', 'In Progress']
+// A reminder's parts text can be long (codes, alternatives); the job card shows its first sentence.
+const firstLine = (t) => String(t).split(/\.\s/)[0]
 const SNAGS_SHOWN = 5
 
 // "3 wk", "18 mo", "6 yr" since a YYYY-MM-DD date.
@@ -34,12 +37,13 @@ export default function Dashboard() {
   useEffect(() => {
     let alive = true
     ;(async () => {
-      const [fuel, svc, parts, snags, maint] = await Promise.all([
+      const [fuel, svc, parts, snags, maint, jobs] = await Promise.all([
         supabase.from('fuel_logs').select('vehicle_id, logged_at, odometer_km, volume_litres, total_cost_kes, exclude_from_economy'),
         supabase.from('service_logs').select('vehicle_id, serviced_at, odometer_km, total_cost_kes, category'),
         supabase.from('parts').select('vehicle_id, purchased_at, total_cost_kes, part_name'),
-        supabase.from('snags').select('vehicle_id, reported_at, title, severity, status'),
+        supabase.from('snags').select('vehicle_id, reported_at, title, severity, status, work_order_id'),
         supabase.from('maintenance_schedules').select('*'),
+        supabase.from('work_orders').select('id, status, work_order_parts(*)'),
       ])
       if (!alive) return
       setData({
@@ -48,6 +52,7 @@ export default function Dashboard() {
         parts: parts.data || [],
         snags: snags.data || [],
         maint: maint.data || [],
+        jobs: jobs.data || [],
       })
     })()
     return () => { alive = false }
@@ -114,6 +119,9 @@ export default function Dashboard() {
   const nextDue = [...avMaint]
     .filter(m => m.remKm != null && m.status !== 'overdue')
     .sort((a, b) => a.remKm - b.remKm)[0]
+
+  const jobById = Object.fromEntries(data.jobs.map(j => [j.id, j]))
+  const jobSummaryFor = (snag) => (snag.work_order_id ? jobToBuySummary(jobById[snag.work_order_id]) : null)
 
   const total = (arr, f) => arr.filter(f).reduce((s, x) => s + Number(x.total_cost_kes || 0), 0)
   const spend = {
@@ -222,6 +230,7 @@ export default function Dashboard() {
                     <span className="job-card-body">
                       <span className="job-card-title">{m.item}</span>
                       <span className="job-card-meta">Overdue by {Math.abs(Math.round(m.remKm)).toLocaleString()} km</span>
+                      {m.parts_needed && <span className="job-card-meta job-card-tobuy">To buy: {firstLine(m.parts_needed)}</span>}
                     </span>
                   </button>
                 ))}
@@ -231,6 +240,7 @@ export default function Dashboard() {
                     <span className="job-card-body">
                       <span className="job-card-title">{m.item}</span>
                       <span className="job-card-meta">{m.remKm != null ? `In ${Math.round(m.remKm).toLocaleString()} km` : 'Due soon'}</span>
+                      {m.parts_needed && <span className="job-card-meta job-card-tobuy">To buy: {firstLine(m.parts_needed)}</span>}
                     </span>
                   </button>
                 ))}
@@ -243,6 +253,7 @@ export default function Dashboard() {
                     <span className="job-card-body">
                       <span className="job-card-title">{n.title}</span>
                       <span className="job-card-meta">{n.status} · {age(n.reported_at)}</span>
+                      {jobSummaryFor(n) && <span className="job-card-meta job-card-tobuy">{jobSummaryFor(n)}</span>}
                     </span>
                   </button>
                 ))}

@@ -1498,3 +1498,6 @@ input:focus, textarea:focus, select:focus { border-color: var(--accent-fill); bo
   .mobile-topbar .vehicle-tab { padding: 4px 7px; font-size: 13px; }
   .mobile-signout { padding: 2px; flex-shrink: 0; }
 }
+
+/* To buy line on job cards (dashboard job board, snags board) */
+.job-card-tobuy { color: var(--accent); font-weight: 600; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
