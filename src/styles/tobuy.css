@@ -78,3 +78,15 @@
   .tobuy-buy-actions { margin-left: 0; width: 100%; }
   .tobuy-buy-actions button { flex: 1; }
 }
+
+/* Wish list (Dec 2026): Wanted parts not on a job. Not to buy until added to a job. */
+.tobuy-wish-note { margin: -2px 0 8px; font-size: 13px; color: var(--text-muted); }
+.tobuy-wish .tobuy-part { color: var(--text-muted); }
+.tobuy-table .tobuy-wish-act { width: 1%; white-space: nowrap; text-align: right; }
+.tobuy-wish-link { display: inline-flex; gap: 6px; align-items: center; }
+.tobuy-wish-link select { min-height: 30px; max-width: 240px; padding: 3px 6px; font-size: 12.5px; }
+.tobuy-wish-act .row-btn { min-height: 30px; padding: 3px 12px; font-size: 12.5px; }
+@media (max-width: 640px) {
+  .tobuy-table td.tobuy-wish-act { grid-column: 1 / -1; text-align: left; margin-top: 6px; }
+  .tobuy-wish-link select { max-width: 60vw; }
+}

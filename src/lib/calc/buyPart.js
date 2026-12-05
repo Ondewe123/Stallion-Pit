@@ -2,7 +2,8 @@
 //
 // Buying a To buy item always leaves one parts row with status 'Purchased' (the Parts log
 // is the one place spend is counted), and changes the item's source so it leaves the list:
-//   wanted — the Wanted parts row itself becomes Purchased (no new row)
+//   wish   — the Wanted parts row itself becomes Purchased (no new row); the page only offers
+//            this once the part is on a job, but the logic still handles it
 //   job    — a new Purchased parts row; the job's work_order_parts line keeps status
 //            'Planned' but gets parts_id (so closing the job does not copy it again) and the
 //            price; closing the job later marks that parts row Fitted
@@ -50,7 +51,7 @@ export function buildBuyWrites(item, form = {}, today = null) {
   const shop = form.shop?.trim() || null
   const priced = { quantity: qty, unit_cost_kes: unitKes, total_cost_kes: total }
 
-  if (item.source === 'wanted' || (item.source === 'job' && item.partId)) {
+  if (item.source === 'wish' || (item.source === 'job' && item.partId)) {
     return {
       updatePart: { id: item.partId, patch: { ...priced, status: 'Purchased', purchased_at: date, supplier: shop } },
     }

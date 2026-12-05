@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { buildToBuy, summarize, formatSummary, groupForPage, itemsForJob, countByVehicle, lineCost } from './toBuy'
+import { buildToBuy, summarize, formatSummary, groupForPage, itemsForJob, countByVehicle, lineCost, toBuyOnly } from './toBuy'
 
 const NOW = new Date('2026-12-05T08:00:00')
 const MERC = 'merc', POLO = 'polo'
@@ -59,7 +59,7 @@ describe('buildToBuy', () => {
   })
 
   it('takes Wanted parts, and puts one tied to an open job under that job', () => {
-    expect(build().filter(i => i.source === 'wanted').map(i => i.name)).toEqual(['Wiper'])
+    expect(build().filter(i => i.source === 'wish').map(i => i.name)).toEqual(['Wiper'])
     const tied = { ...wanted, id: 'w3', vehicle_id: MERC, work_order_id: 'wo1' }
     const item = build({ parts: [tied] }).find(i => i.partId === 'w3')
     expect(item).toMatchObject({ source: 'job', jobId: 'wo1' })
@@ -86,13 +86,13 @@ describe('summarize / formatSummary', () => {
 })
 
 describe('grouping', () => {
-  it('groups jobs, then due, then wanted', () => {
+  it('groups jobs, then due, then wish list', () => {
     const g = groupForPage(build())
     expect(g.jobs).toHaveLength(1)
     expect(g.jobs[0]).toMatchObject({ jobId: 'wo1', title: 'Rear brake' })
     expect(g.jobs[0].items).toHaveLength(2)
     expect(g.due).toHaveLength(2)
-    expect(g.wanted).toHaveLength(1)
+    expect(g.wish).toHaveLength(1)
   })
   it('picks one job’s items and counts per car', () => {
     const items = build()
@@ -124,5 +124,12 @@ describe('snag IPC parts', () => {
     expect(buildToBuy({ workOrders: [brakeJob], snags: [{ ...snag, work_order_id: 'wo1' }] }).filter(i => i.source === 'snag')).toHaveLength(0)
     // a snag whose job was closed shows its parts again
     expect(buildToBuy({ workOrders: [closedJob], snags: [{ ...snag, work_order_id: 'wo2' }] })).toHaveLength(1)
+  })
+})
+
+describe('wish list', () => {
+  it('keeps unjobbed Wanted parts out of what is to buy', () => {
+    const items = [{ source: 'job', cost: 100 }, { source: 'wish', cost: 50 }, { source: 'due', cost: null }]
+    expect(toBuyOnly(items).map(i => i.source)).toEqual(['job', 'due'])
   })
 })

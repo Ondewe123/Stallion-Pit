@@ -34,7 +34,7 @@ async function fetchIpc(vehicleId) {
   return collapseSupersededIpcParts(data || [])
 }
 
-// Add a part to an open job (Planned) or to the To buy list (Wanted), either picked from the
+// Add a part to an open job (Planned) or to the wish list (Wanted, no job), either picked from the
 // car's IPC or typed by hand.
 //  - vehicles: cars to choose from (one car hides the picker)
 //  - initialVehicleId: preselected car
@@ -54,7 +54,7 @@ export default function AddPartPanel({ vehicles = [], initialVehicleId, jobs = [
   const [message, setMessage] = useState(null)
 
   const carJobs = jobs.filter(j => j.vehicle_id === vehicleId)
-  const targetLabel = target === WANTED ? 'the To buy list' : (jobs.find(j => j.id === target)?.title || 'the job')
+  const targetLabel = target === WANTED ? 'the wish list' : (jobs.find(j => j.id === target)?.title || 'the job')
 
   useEffect(() => {
     if (mode !== 'ipc' || !vehicleId) return
@@ -124,7 +124,7 @@ export default function AddPartPanel({ vehicles = [], initialVehicleId, jobs = [
         {!fixedJobId && (
           <label>Add to
             <select value={target} onChange={e => setTarget(e.target.value)}>
-              <option value={WANTED}>To buy list (no job yet)</option>
+              <option value={WANTED}>Wish list (no job yet)</option>
               {carJobs.map(j => <option key={j.id} value={j.id}>Job: {j.title}</option>)}
             </select>
           </label>

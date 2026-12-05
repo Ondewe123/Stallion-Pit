@@ -7,7 +7,9 @@
 //   due    — maintenance_schedules that are overdue or due soon, unless an open work order
 //            already covers them (its parts are then listed under the job instead)
 //   snag   — IPC parts linked to an open snag that has no open work order yet
-//   wanted — parts rows with status 'Wanted' (the Parts log wish list)
+//   wish   — parts rows with status 'Wanted' that are not on an open job: the wish list.
+//            They are NOT to buy yet (Chris, Dec 2026: parts to buy are tied to a job), so
+//            the page lists them apart and leaves them out of every total.
 
 import { evaluate, byUrgency } from './maintenance'
 
@@ -85,7 +87,7 @@ export function buildToBuy({ workOrders = [], parts = [], schedules = [], snags 
     if (p.status !== 'Wanted') continue
     const job = p.work_order_id ? jobById[p.work_order_id] : null
     items.push({
-      key: `wanted-${p.id}`, source: job ? 'job' : 'wanted', vehicleId: p.vehicle_id,
+      key: `wanted-${p.id}`, source: job ? 'job' : 'wish', vehicleId: p.vehicle_id,
       name: p.part_name, detail: null, partNumber: p.part_number || p.oem_number || null, brand: p.brand || null,
       qty: num(p.quantity), cost: lineCost(p), partId: p.id,
       jobId: job?.id ?? null, jobTitle: job?.title ?? null, openedAt: job?.opened_at ?? null,
@@ -119,7 +121,7 @@ export const itemsForJob = (items, jobId) => items.filter(i => i.source === 'job
 
 // Group items into the page's sections, in the order the page shows them:
 // jobs (one group per job, oldest job first), then due reminders, then snags without a job,
-// then the wanted list.
+// then the wish list (not to buy until it is on a job).
 export function groupForPage(items = []) {
   const jobs = new Map()
   for (const i of items.filter(x => x.source === 'job')) {
@@ -135,9 +137,12 @@ export function groupForPage(items = []) {
       m.get(i.snagId).items.push(i)
       return m
     }, new Map()).values()],
-    wanted: items.filter(i => i.source === 'wanted').sort((a, b) => String(a.name).localeCompare(String(b.name))),
+    wish: items.filter(i => i.source === 'wish').sort((a, b) => String(a.name).localeCompare(String(b.name))),
   }
 }
+
+// Items that are actually to buy: everything except the wish list.
+export const toBuyOnly = (items = []) => items.filter(i => i.source !== 'wish')
 
 // Per-vehicle counts for the car filter: { [vehicleId]: count }.
 export function countByVehicle(items = []) {
