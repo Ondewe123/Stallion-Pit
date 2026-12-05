@@ -111,6 +111,16 @@ describe('buildClosePlan — re-running after a failed close', () => {
     const plan = buildClosePlan(baseWO, parts, [], [], null)
     expect(plan.partsRows.map(r => r._woPartId)).toEqual(['p2'])
   })
+
+  it('marks parts bought earlier from To buy as Fitted, and leaves unfitted ones alone', () => {
+    const parts = [
+      { id: 'p1', part_name: 'Pads', status: 'Fitted', parts_id: 'bought-1' },
+      { id: 'p2', part_name: 'Disc', status: 'Planned', parts_id: 'bought-2' },
+    ]
+    const plan = buildClosePlan({ ...baseWO, odometer_km: 295000 }, parts, [], [], null)
+    expect(plan.partsRows).toEqual([])
+    expect(plan.fitLinked).toEqual([{ id: 'bought-1', patch: { status: 'Fitted', odometer_km: 295000 } }])
+  })
 })
 
 describe('matchExistingPart', () => {

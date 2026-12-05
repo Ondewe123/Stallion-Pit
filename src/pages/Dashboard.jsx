@@ -8,6 +8,7 @@ import { economyFigures } from '../lib/calc/economyBands'
 import Speedometer from '../components/Gauges/Speedometer'
 import { sortSnagsBySeverity } from '../lib/calc/snags'
 import { jobToBuySummary } from '../lib/calc/toBuy'
+import { boughtFromParts } from '../lib/calc/buyPart'
 import { kmThisMonth, avgKmPerMonth } from '../lib/calc/distance'
 import { fuelUsedByVehicle, fuelPeriods } from '../lib/calc/fuelUsage'
 import '../styles/dashboard.css'
@@ -40,7 +41,7 @@ export default function Dashboard() {
       const [fuel, svc, parts, snags, maint, jobs] = await Promise.all([
         supabase.from('fuel_logs').select('vehicle_id, logged_at, odometer_km, volume_litres, total_cost_kes, exclude_from_economy'),
         supabase.from('service_logs').select('vehicle_id, serviced_at, odometer_km, total_cost_kes, category'),
-        supabase.from('parts').select('vehicle_id, purchased_at, total_cost_kes, part_name'),
+        supabase.from('parts').select('vehicle_id, purchased_at, total_cost_kes, part_name, status, notes'),
         supabase.from('snags').select('vehicle_id, reported_at, title, severity, status, work_order_id'),
         supabase.from('maintenance_schedules').select('*'),
         supabase.from('work_orders').select('id, status, work_order_parts(*)'),
@@ -114,6 +115,7 @@ export default function Dashboard() {
   const avFuel = fuelUsed.find(v => v.id === avId)
   const openSnags = sortSnagsBySeverity(avSnags.filter(n => ACTIVE_SNAG.includes(n.status)))
   const hiddenSnags = Math.max(0, openSnags.length - SNAGS_SHOWN)
+  const boughtDue = boughtFromParts(data.parts, data.maint).due
   const overdue = avMaint.filter(m => m.status === 'overdue')
   const dueSoon = avMaint.filter(m => m.status === 'soon')
   const nextDue = [...avMaint]
@@ -230,7 +232,7 @@ export default function Dashboard() {
                     <span className="job-card-body">
                       <span className="job-card-title">{m.item}</span>
                       <span className="job-card-meta">Overdue by {Math.abs(Math.round(m.remKm)).toLocaleString()} km</span>
-                      {m.parts_needed && <span className="job-card-meta job-card-tobuy">To buy: {firstLine(m.parts_needed)}</span>}
+                      {m.parts_needed && <span className="job-card-meta job-card-tobuy">{boughtDue.has(m.id) ? 'Parts bought' : `To buy: ${firstLine(m.parts_needed)}`}</span>}
                     </span>
                   </button>
                 ))}
@@ -240,7 +242,7 @@ export default function Dashboard() {
                     <span className="job-card-body">
                       <span className="job-card-title">{m.item}</span>
                       <span className="job-card-meta">{m.remKm != null ? `In ${Math.round(m.remKm).toLocaleString()} km` : 'Due soon'}</span>
-                      {m.parts_needed && <span className="job-card-meta job-card-tobuy">To buy: {firstLine(m.parts_needed)}</span>}
+                      {m.parts_needed && <span className="job-card-meta job-card-tobuy">{boughtDue.has(m.id) ? 'Parts bought' : `To buy: ${firstLine(m.parts_needed)}`}</span>}
                     </span>
                   </button>
                 ))}
