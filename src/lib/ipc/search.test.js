@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { matchesPart, filterParts, groupOptions } from './search'
+import { matchesPart, filterParts, groupOptions, sortIpcParts } from './search'
 
 const parts = [
   { id: 'p1', diagram_id: 'd1', branch: 'body', catalog_group: '24', part_number: 'A2022401617', replacement_numbers: '', name: 'ENGINE MOUNTING FRONT LEFT', usage: '', remarks: '' },
@@ -43,5 +43,26 @@ describe('groupOptions', () => {
     ])).toEqual([
       { value: '10', label: '10 - Fuel supply', count: 1 },
     ])
+  })
+})
+
+describe('sortIpcParts', () => {
+  it('orders by diagram, then item number as a number, then part number', () => {
+    const rows = [
+      { id: 'a', catalog_group: '91', subgroup: '225', item_no: '38', part_number: 'A2088600369' },
+      { id: 'b', catalog_group: '91', subgroup: '225', item_no: '10', part_number: 'A2028600000' },
+      { id: 'c', catalog_group: '91', subgroup: '225', item_no: '38', part_number: 'A2028607069' },
+      { id: 'd', catalog_group: '91', subgroup: '225', item_no: '2', part_number: 'A2029999999' },
+      { id: 'e', catalog_group: '91', subgroup: '225', item_no: '-----', part_number: 'A0000000001' },
+      { id: 'f', catalog_group: '42', subgroup: '045', item_no: '44', part_number: 'A1111111111' },
+      { id: 'g', catalog_group: '91', subgroup: '225', item_no: '38', part_number: 'A2028607569' },
+    ]
+    expect(sortIpcParts(rows).map(r => r.id)).toEqual(['f', 'd', 'b', 'c', 'g', 'a', 'e'])
+  })
+
+  it('does not change the input array', () => {
+    const rows = [{ item_no: '10' }, { item_no: '2' }]
+    sortIpcParts(rows)
+    expect(rows[0].item_no).toBe('10')
   })
 })

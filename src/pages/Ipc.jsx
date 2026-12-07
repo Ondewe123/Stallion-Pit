@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useVehicle } from '../contexts/VehicleContext'
 import { supabase } from '../lib/supabase'
-import { filterParts, groupOptions } from '../lib/ipc/search'
+import { filterParts, groupOptions, sortIpcParts } from '../lib/ipc/search'
 import { sortByVehicleOptions } from '../lib/ipc/optionCodes'
 import { isCurrentVehicleRequest, scopeVehicleLoad } from '../lib/ipc/vehicleScope'
 import { fetchAllRows } from '../lib/supabase/fetchAllRows'
@@ -281,9 +281,10 @@ export default function Ipc() {
   const rawPartsForActiveVehicle = scoped.parts
   const activeOptionCodes = activeVehicle?.option_codes
   const activeAbsentCodes = activeVehicle?.option_codes_absent
-  // Lines that don't fit this car's option codes stay listed, greyed, at the bottom.
+  // Item numbers in number order, versions by part number; lines that don't fit
+  // this car's option codes stay listed, greyed, at the bottom.
   const partsForActiveVehicle = useMemo(() =>
-    sortByVehicleOptions(rawPartsForActiveVehicle, { option_codes: activeOptionCodes, option_codes_absent: activeAbsentCodes }),
+    sortByVehicleOptions(sortIpcParts(rawPartsForActiveVehicle), { option_codes: activeOptionCodes, option_codes_absent: activeAbsentCodes }),
     [rawPartsForActiveVehicle, activeOptionCodes, activeAbsentCodes])
   const misfitCount = useMemo(() => partsForActiveVehicle.filter(p => p.optionMisfit).length, [partsForActiveVehicle])
   const errorForActiveVehicle = scoped.error
