@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import {
-  appliesToVehicleOptions,
   buildOptionCodeCandidates,
   filterByVehicleOptions,
+  optionFit,
   parseOptionRules,
+  parseUsage,
+  sortByVehicleOptions,
 } from './optionCodes'
 
 describe('parseOptionRules', () => {
@@ -55,36 +57,104 @@ describe('buildOptionCodeCandidates', () => {
   })
 })
 
-describe('appliesToVehicleOptions', () => {
-  it('hides parts excluded by an installed option code', () => {
-    const part = { remarks: 'Not for options "580: AIR CONDITIONING"' }
+// The C180's answers: has manual A/C (580) and A/C + 2 windows (585); does not have
+// ASD (211), auto climate (581, 587, 588) or the Australian version (625). 630 is "not sure".
+const C180 = {
+  option_codes: ['580', '585', '291'],
+  option_codes_absent: ['211', '581', '586', '587', '588', '625', '450'],
+}
 
-    expect(appliesToVehicleOptions(part, ['580'])).toBe(false)
-    expect(appliesToVehicleOptions(part, ['581'])).toBe(true)
+describe('parseUsage', () => {
+  it('reads codes written without a name, such as "587Or 588"', () => {
+    expect(parseUsage('"581: AUTOMATIC AIR CONDITIONER"Or 587Or 588')).toEqual({
+      or: [{ code: '581' }, { code: '587' }, { code: '588' }],
+    })
   })
 
-  it('shows option-specific parts only when the matching option is installed', () => {
-    const part = { usage: 'For options "345: RAIN SENSOR" Or "580: AIR CONDITIONING"' }
-
-    expect(appliesToVehicleOptions(part, [])).toBe(false)
-    expect(appliesToVehicleOptions(part, ['580'])).toBe(true)
+  it('ignores "Not for options" inside an option name (an ILcats hyphen)', () => {
+    expect(parseUsage('"630: ECE Not for options WARNING TRIANGLE" Not for options "625: VERSION FOR AUSTRALIA"')).toEqual({
+      and: [{ code: '630' }, { not: { code: '625' } }],
+    })
   })
 
-  it('does not hide parts with no clear option rules', () => {
-    const part = { usage: '580: AIR CONDITIONING' }
+  it('copes with quotes inside option names', () => {
+    expect(parseUsage('"906: SPECIAL MODEL Not for options "DTMOr ITC" W202"For options "956: EQUIPMENT PACKAGE SPORT"')).toEqual({
+      and: [{ code: '906' }, { code: '956' }],
+    })
+    expect(parseUsage('"961: ROOF RACK "SINFO""Or "962: ROOF SUPERSTRUCTURE HELLA"')).toEqual({
+      or: [{ code: '961' }, { code: '962' }],
+    })
+  })
 
-    expect(appliesToVehicleOptions(part, [])).toBe(true)
+  it('handles brackets and a leading "Not for options"', () => {
+    expect(parseUsage('Not for options ("580: AIR CONDITIONING"Or "581: AUTOMATIC AIR CONDITIONER"Or 585Or "586: "Or 587Or 588)')).toEqual({
+      not: { or: ['580', '581', '585', '586', '587', '588'].map(code => ({ code })) },
+    })
+  })
+
+  it('returns null for text it cannot read', () => {
+    expect(parseUsage('M 6X20')).toBeNull()
+    expect(parseUsage('')).toBeNull()
+  })
+})
+
+describe('optionFit', () => {
+  it('marks a line that needs an option the car does not have', () => {
+    expect(optionFit({ usage: '"211: AUTOMATIC LIMITED SLIP DIFFERENTIAL (ASD)"' }, C180)).toEqual({ fit: false, reason: 'needs 211' })
+  })
+
+  it('marks a line that is not for an option the car has', () => {
+    expect(optionFit({ usage: 'Not for options ("580: AIR CONDITIONING"Or "581: AUTOMATIC AIR CONDITIONER"Or 585Or "586: "Or 587Or 588)' }, C180))
+      .toEqual({ fit: false, reason: 'not with 580' })
+  })
+
+  it('lists every needed code when all of them are missing', () => {
+    expect(optionFit({ usage: '"581: AUTOMATIC AIR CONDITIONER"Or 587Or 588' }, C180)).toEqual({ fit: false, reason: 'needs 581 or 587 or 588' })
+  })
+
+  it('fits when the car has the option', () => {
+    expect(optionFit({ usage: '"580: AIR CONDITIONING"Or "581: AUTOMATIC AIR CONDITIONER"Or 585Or "586: "Or 587Or 588' }, C180).fit).toBe(true)
+  })
+
+  it('leaves a line alone when it depends on a "not sure" code', () => {
+    expect(optionFit({ usage: '"630: ECE Not for options WARNING TRIANGLE" Not for options "625: VERSION FOR AUSTRALIA"' }, C180).fit).toBeNull()
+  })
+
+  it('leaves lines with no option text alone', () => {
+    expect(optionFit({ name: 'WINDSHIELD' }, C180)).toEqual({ fit: null, reason: '' })
+  })
+
+  it('treats a code listed as both fitted and not fitted as fitted', () => {
+    expect(optionFit({ usage: '"211: ASD"' }, { option_codes: ['211'], option_codes_absent: ['211'] }).fit).toBe(true)
+  })
+
+  it('accepts a plain list of fitted codes', () => {
+    expect(optionFit({ usage: 'Not for options "580: AIR CONDITIONING"' }, ['580']).fit).toBe(false)
   })
 })
 
 describe('filterByVehicleOptions', () => {
-  it('filters a parts list by selected vehicle option codes', () => {
+  it('hides only lines that definitely do not fit', () => {
     const parts = [
       { id: 'normal', name: 'WINDSHIELD' },
-      { id: 'with-ac', usage: 'For options "580: AIR CONDITIONING"' },
-      { id: 'not-ac', remarks: 'Not for options "580: AIR CONDITIONING"' },
+      { id: 'asd', usage: '"211: ASD"' },
+      { id: 'triangle', usage: '"630: ECE Not for options WARNING TRIANGLE"' },
+      { id: 'ac', usage: '"580: AIR CONDITIONING"' },
     ]
+    expect(filterByVehicleOptions(parts, C180).map(part => part.id)).toEqual(['normal', 'triangle', 'ac'])
+  })
+})
 
-    expect(filterByVehicleOptions(parts, ['580']).map(part => part.id)).toEqual(['normal', 'with-ac'])
+describe('sortByVehicleOptions', () => {
+  it('keeps every line, moves misfits to the end and says why', () => {
+    const parts = [
+      { id: 'asd', usage: '"211: ASD"' },
+      { id: 'normal', name: 'WINDSHIELD' },
+      { id: 'taxi', usage: '"450: TAXI Not for options INTERNATIONAL"' },
+      { id: 'ac', usage: '"580: AIR CONDITIONING"' },
+    ]
+    const sorted = sortByVehicleOptions(parts, C180)
+    expect(sorted.map(part => part.id)).toEqual(['normal', 'ac', 'asd', 'taxi'])
+    expect(sorted.map(part => part.optionMisfit)).toEqual([undefined, undefined, 'needs 211', 'needs 450'])
   })
 })
