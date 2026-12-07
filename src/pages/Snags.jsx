@@ -592,10 +592,12 @@ export default function Snags() {
   const [priceSnapshots, setPriceSnapshots] = useState([])
   const [priceLoadingKey, setPriceLoadingKey] = useState('')
   const [priceInputs, setPriceInputs] = useState({})
-  const activeOptionCodes = activeVehicle?.option_codes || []
+  const activeOptionCodes = activeVehicle?.option_codes
+  const activeAbsentCodes = activeVehicle?.option_codes_absent
+  // Picker hides only lines that definitely don't fit this car; "not sure" codes keep their lines.
   const applicableIpcParts = useMemo(() =>
-    filterByVehicleOptions(ipcParts, activeOptionCodes),
-    [ipcParts, activeOptionCodes])
+    filterByVehicleOptions(ipcParts, { option_codes: activeOptionCodes, option_codes_absent: activeAbsentCodes }),
+    [ipcParts, activeOptionCodes, activeAbsentCodes])
 
   const [offlineCopy, setOfflineCopy] = useState(false)
   const [loadError, setLoadError] = useState(null)

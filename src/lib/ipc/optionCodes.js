@@ -1,7 +1,7 @@
 const OPTION_CODE_RE = /\b([0-9]{3}[A-Z]?)\s*:\s*([^"|;\n\r]+|"[^"]*")/gi
 const CONTEXT_WINDOW = 80
 
-const normalizeCode = (value) => String(value || '').trim().toUpperCase()
+export const normalizeCode = (value) => String(value || '').trim().toUpperCase()
 
 const cleanLabel = (value) => {
   const text = String(value || '')
@@ -61,18 +61,6 @@ export function parseOptionRules(part) {
   return rules
 }
 
-export function appliesToVehicleOptions(part, selectedCodes = []) {
-  const installed = new Set((selectedCodes || []).map(normalizeCode).filter(Boolean))
-  const rules = parseOptionRules(part)
-  if (rules.excluded.some(rule => installed.has(rule.code))) return false
-  if (rules.required.length === 0) return true
-  return rules.required.some(rule => installed.has(rule.code))
-}
-
-export function filterByVehicleOptions(parts, selectedCodes = []) {
-  return (parts || []).filter(part => appliesToVehicleOptions(part, selectedCodes))
-}
-
 export function buildOptionCodeCandidates(parts) {
   const byCode = new Map()
   for (const part of parts || []) {
@@ -112,4 +100,125 @@ export function buildOptionCodeCandidates(parts) {
       }
     })
     .sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true }))
+}
+
+// Usage expressions as captured from ILcats: every "-" became "Not for options" and every "/" became "Or".
+// Evaluate an ILcats/EPC "usage" option expression against a vehicle's known codes.
+const LABELLED = /"([0-9P][0-9]{2}[A-Z]?): .*?"(?=\s*(?:Or|For options|Not for options|\)|$))/g
+const TOKEN = /\s*(Not for options|For options|Or|\(|\)|[0-9P][0-9]{2}(?:[A-Z](?![a-z]))?)/y
+
+
+export function tokenizeUsage(text) {
+  const src = String(text || '').replace(LABELLED, ' $1 ').trim()
+  const tokens = []
+  TOKEN.lastIndex = 0
+  let pos = 0
+  while (pos < src.length) {
+    TOKEN.lastIndex = pos
+    const m = TOKEN.exec(src)
+    if (!m) { if (/^\s+$/.test(src.slice(pos))) break; return null }
+    const t = m[1]
+    tokens.push(t === 'Not for options' ? 'NOT' : t === 'For options' ? 'AND' : t === 'Or' ? 'OR' : t)
+    pos = TOKEN.lastIndex
+  }
+  return tokens
+}
+
+// expr := [NOT] term ((AND|NOT) term)* ; term := atom (OR atom)* ; atom := code | ( expr )
+export function parseUsage(text) {
+  const tokens = tokenizeUsage(text)
+  if (!tokens || !tokens.length) return null
+  let i = 0
+  const peek = () => tokens[i]
+  function atom() {
+    const t = tokens[i++]
+    if (t === '(') { const e = expr(); if (tokens[i++] !== ')') throw new Error('paren'); return e }
+    if (t && /^[0-9P][0-9]{2}[A-Z]?$/.test(t)) return { code: t }
+    throw new Error('atom')
+  }
+  function term() {
+    const items = [atom()]
+    while (peek() === 'OR') { i++; items.push(atom()) }
+    return items.length === 1 ? items[0] : { or: items }
+  }
+  function expr() {
+    const items = []
+    if (peek() === 'NOT') { i++; items.push({ not: term() }) } else items.push(term())
+    while (peek() === 'AND' || peek() === 'NOT') {
+      const op = tokens[i++]
+      items.push(op === 'NOT' ? { not: term() } : term())
+    }
+    return items.length === 1 ? items[0] : { and: items }
+  }
+  try {
+    const tree = expr()
+    return i === tokens.length ? tree : null
+  } catch { return null }
+}
+
+// Three-valued: true (fits), false (does not fit), null (unknown).
+export function evalUsage(tree, has, absent) {
+  if (!tree) return null
+  if (tree.code) return has.has(tree.code) ? true : absent.has(tree.code) ? false : null
+  if (tree.not) { const v = evalUsage(tree.not, has, absent); return v === null ? null : !v }
+  if (tree.or) {
+    const vs = tree.or.map(t => evalUsage(t, has, absent))
+    return vs.includes(true) ? true : vs.every(v => v === false) ? false : null
+  }
+  const vs = tree.and.map(t => evalUsage(t, has, absent))
+  return vs.includes(false) ? false : vs.every(v => v === true) ? true : null
+}
+
+function describe(tree, has, absent) {
+  // Short reason why a tree evaluates to false, e.g. "needs 211" or "not with 580".
+  if (tree.code) return `needs ${tree.code}`
+  if (tree.not) {
+    const inner = tree.not
+    if (inner.code) return `not with ${inner.code}`
+    if (inner.or) {
+      const hit = inner.or.find(t => evalUsage(t, has, absent) === true)
+      return hit?.code ? `not with ${hit.code}` : 'not with these options'
+    }
+    return 'not with these options'
+  }
+  if (tree.or) {
+    const codes = tree.or.filter(t => t.code).map(t => t.code)
+    return codes.length === tree.or.length ? `needs ${codes.join(' or ')}` : 'needs options this car lacks'
+  }
+  const bad = tree.and.find(t => evalUsage(t, has, absent) === false)
+  return bad ? describe(bad, has, absent) : ''
+}
+
+const codeSet = (codes) => new Set((codes || []).map(normalizeCode).filter(Boolean))
+
+// Does a parts line fit a vehicle? fit: true / false / null (unknown, e.g. a "not sure" code).
+// Codes in option_codes count as fitted, codes in option_codes_absent as not fitted (fitted wins).
+export function optionFit(part, vehicleOrCodes = {}) {
+  const v = Array.isArray(vehicleOrCodes) ? { option_codes: vehicleOrCodes } : (vehicleOrCodes || {})
+  const has = codeSet(v.option_codes)
+  const absent = codeSet(v.option_codes_absent)
+  for (const code of has) absent.delete(code)
+  const text = part?.usage || ''
+  if (!text.trim()) return { fit: null, reason: '' }
+  const tree = parseUsage(text)
+  if (!tree) return { fit: null, reason: '' }
+  const fit = evalUsage(tree, has, absent)
+  return { fit, reason: fit === false ? describe(tree, has, absent) : '' }
+}
+
+// Hide only lines that definitely do not fit; unknown and fitting lines stay.
+export function filterByVehicleOptions(parts, vehicleOrCodes = {}) {
+  return (parts || []).filter(part => optionFit(part, vehicleOrCodes).fit !== false)
+}
+
+// Keep every line, mark the ones that do not fit, and move them to the end (order kept within each half).
+export function sortByVehicleOptions(parts, vehicleOrCodes = {}) {
+  const fits = []
+  const misfits = []
+  for (const part of parts || []) {
+    const { fit, reason } = optionFit(part, vehicleOrCodes)
+    if (fit === false) misfits.push({ ...part, optionMisfit: reason || 'not for this car' })
+    else fits.push(part)
+  }
+  return fits.concat(misfits)
 }

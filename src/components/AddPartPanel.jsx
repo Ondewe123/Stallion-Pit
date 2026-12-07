@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo } from 'react'
 import { supabase } from '../lib/supabase'
 import { fetchAllRows } from '../lib/supabase/fetchAllRows'
 import { rankIpcParts, collapseSupersededIpcParts } from '../lib/ipc/snagParts'
-import { filterByVehicleOptions } from '../lib/ipc/optionCodes'
+import { sortByVehicleOptions } from '../lib/ipc/optionCodes'
 import { partInput, toJobPartRow, toWantedPartRow, ipcDefaultQty } from '../lib/calc/addPart'
 import { localToday } from '../lib/dates'
 import '../styles/addpart.css'
@@ -66,13 +66,18 @@ export default function AddPartPanel({ vehicles = [], initialVehicleId, jobs = [
   }, [mode, vehicleId])
   // Until this car's result arrives, show "loading" and no rows from another car.
   const ipcReady = ipc.vehicleId === vehicleId
-  // Same option-code filter as the IPC page: hide parts marked "not for" this car's options.
-  const optionCodes = vehicles.find(v => v.id === vehicleId)?.option_codes
-  const ipcRows = useMemo(() => (ipcReady ? filterByVehicleOptions(ipc.rows, optionCodes || []) : []), [ipcReady, ipc.rows, optionCodes])
+  // Same option-code rule as the IPC page: lines that don't fit this car are greyed and listed last.
+  const car = vehicles.find(v => v.id === vehicleId)
+  const optionCodes = car?.option_codes
+  const absentCodes = car?.option_codes_absent
+  const ipcRows = useMemo(() => (ipcReady ? ipc.rows : []), [ipcReady, ipc.rows])
 
   const results = useMemo(() => (
-    query.trim().length < 2 ? [] : rankIpcParts(ipcRows, { query, useSmartContext: false }).slice(0, RESULTS_SHOWN)
-  ), [ipcRows, query])
+    query.trim().length < 2 ? [] : sortByVehicleOptions(
+      rankIpcParts(ipcRows, { query, useSmartContext: false }),
+      { option_codes: optionCodes, option_codes_absent: absentCodes },
+    ).slice(0, RESULTS_SHOWN)
+  ), [ipcRows, query, optionCodes, absentCodes])
 
   const changeCar = (id) => {
     setVehicleId(id); setAdded({}); setMessage(null)
@@ -148,11 +153,12 @@ export default function AddPartPanel({ vehicles = [], initialVehicleId, jobs = [
           {results.length > 0 && (
             <ul className="addpart-results">
               {results.map(p => (
-                <li key={p.id}>
+                <li key={p.id} className={p.optionMisfit ? 'ipc-part-misfit' : undefined}>
                   <div className="addpart-result-main">
                     <strong className="mono">{p.part_number}</strong>
                     <span>{p.name}</span>
                     <small>{[`${p.catalog_group}/${p.subgroup}`, p.diagram_title, p.usage, p.remarks].filter(Boolean).join(' · ')}</small>
+                    {p.optionMisfit && <span className="ipc-misfit-tag">Not for this car: {p.optionMisfit}</span>}
                   </div>
                   <input type="number" min="1" aria-label={`Quantity of ${p.part_number}`} className="addpart-qty"
                     value={qtyById[p.id] ?? ipcDefaultQty(p)} onChange={e => setQtyById(q => ({ ...q, [p.id]: e.target.value }))} />
