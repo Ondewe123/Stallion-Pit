@@ -917,10 +917,75 @@ input::placeholder { color: var(--text-faint); }
 
 .ipc-layout {
   display: grid;
-  grid-template-columns: minmax(240px, 320px) 1fr;
+  grid-template-columns: minmax(260px, 340px) 1fr;
   gap: 16px;
 }
 @media (max-width: 900px) { .ipc-layout { grid-template-columns: 1fr; } }
+
+.ipc-filter-grid { display: grid; gap: 0 12px; }
+@media (min-width: 1200px) { .ipc-filter-grid { grid-template-columns: 1fr 1fr; } }
+
+.ipc-tree {
+  align-self: start;
+  position: sticky;
+  top: 16px;
+  max-height: calc(100vh - 32px);
+  overflow: auto;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  min-width: 0;
+}
+.ipc-tree-empty { padding: 12px; font-size: 13px; color: var(--text-faint); }
+.ipc-tree-row {
+  display: grid;
+  grid-template-columns: 14px auto 1fr auto;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.ipc-tree-row:hover { background: var(--surface-2); }
+.ipc-tree-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.ipc-tree-branch-row {
+  grid-template-columns: 14px 1fr auto;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface-2);
+  font-weight: 600;
+  color: var(--text-strong);
+}
+.ipc-tree-group-row.has-selected .ipc-tree-name { color: var(--accent); }
+.ipc-tree-diagram-row {
+  grid-template-columns: auto 1fr auto;
+  padding-left: 30px;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+.ipc-tree-diagram-row.is-selected {
+  background: var(--accent-soft);
+  color: var(--text-strong);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.ipc-tree-caret { color: var(--text-faint); font-size: 11px; }
+.ipc-tree-code { color: var(--text-faint); font-size: 11.5px; min-width: 2.2em; }
+.ipc-tree-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ipc-tree-meta { font-family: var(--font-mono); font-size: 11px; font-weight: 400; color: var(--text-faint); }
+.ipc-tree-count { font-size: 11.5px; color: var(--text-muted); text-align: right; }
+.ipc-tree-count.is-empty { color: var(--text-faint); font-size: 10.5px; }
+@media (max-width: 900px) {
+  .ipc-tree { position: static; max-height: 60vh; }
+  .ipc-tree-row { min-height: 40px; }
+}
 
 .ipc-checkbox {
   display: inline-flex;
