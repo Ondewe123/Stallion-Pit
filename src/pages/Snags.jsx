@@ -6,7 +6,7 @@ import { fetchAllRows } from '../lib/supabase/fetchAllRows'
 import { filterByVehicleOptions } from '../lib/ipc/optionCodes'
 import { formatGbp, formatKes, linkPriceSnapshots, priceSnapshotKey } from '../lib/priceOptions/snapshots'
 import { localToday } from '../lib/dates'
-import { sortSnagsBySeverity } from '../lib/calc/snags'
+import { snagRowForSave, sortSnagsBySeverity } from '../lib/calc/snags'
 import '../styles/snags.css'
 import { jobToBuySummary } from '../lib/calc/toBuy'
 import { listRunsForSnags } from '../lib/procedures/api'
@@ -704,15 +704,7 @@ export default function Snags() {
 
   useEffect(() => { fetchIpcParts() }, [fetchIpcParts])
 
-  const clean = (form) => {
-    const out = { ...form }
-    delete out.ipcParts
-    delete out.snag_ipc_parts
-    Object.keys(out).forEach(k => { if (out[k] === '') out[k] = null })
-    if (Array.isArray(out.conditions) && out.conditions.length === 0) out.conditions = null
-    out.vehicle_id = activeVehicle.id
-    return out
-  }
+  const clean = (form) => snagRowForSave(form, activeVehicle.id)
 
   const syncIpcParts = async (snagId, links = []) => {
     const { error: deleteError } = await supabase.from('snag_ipc_parts').delete().eq('snag_id', snagId)

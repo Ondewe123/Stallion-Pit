@@ -23,3 +23,21 @@ describe('sortSnagsBySeverity', () => {
     expect(sortSnagsBySeverity(undefined)).toEqual([])
   })
 })
+
+describe('snagRowForSave', () => {
+  it('drops joined jobs and IPC parts so Supabase accepts the update', async () => {
+    const { snagRowForSave } = await import('./snags')
+    const row = snagRowForSave({
+      id: 's1', title: 'Broken vacuum connector', odometer_km: '', conditions: ['Cold'],
+      work_orders: [{ id: 'w1', status: 'Open', work_order_parts: [] }],
+      snag_ipc_parts: [{ ipc_part_id: 'p1' }], ipcParts: [{ ipc_part_id: 'p1' }],
+    }, 'v1')
+    expect(row).toEqual({ id: 's1', title: 'Broken vacuum connector', odometer_km: null, conditions: ['Cold'], vehicle_id: 'v1' })
+  })
+
+  it('also drops an empty joined list and turns no conditions into null', async () => {
+    const { snagRowForSave } = await import('./snags')
+    expect(snagRowForSave({ title: 'x', work_orders: [], conditions: [] }, 'v1'))
+      .toEqual({ title: 'x', conditions: null, vehicle_id: 'v1' })
+  })
+})
