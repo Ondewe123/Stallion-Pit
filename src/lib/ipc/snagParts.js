@@ -356,3 +356,10 @@ export function toWorkOrderPartRows(selected, workOrderId) {
     }
   })
 }
+
+// One snag link row per ticked IPC part, skipping blanks and repeats.
+export function buildSnagIpcPartLinks(partIds, snagId) {
+  if (!snagId) return []
+  return [...new Set(partIds || [])].filter(Boolean)
+    .map(id => ({ snag_id: snagId, ipc_part_id: id, quantity_needed: 1 }))
+}

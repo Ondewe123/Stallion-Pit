@@ -206,3 +206,14 @@ describe('buildSnagFromIpcPart', () => {
     expect(buildSnagFromIpcPart({ part_number: 'A1' }, '', '2026-07-19')).toBeNull()
   })
 })
+
+describe('buildSnagIpcPartLinks', () => {
+  it('makes one link per ticked part and drops blanks and repeats', async () => {
+    const { buildSnagIpcPartLinks } = await import('../lib/ipc/snagParts')
+    expect(buildSnagIpcPartLinks(['a', 'b', 'a', ''], 's1')).toEqual([
+      { snag_id: 's1', ipc_part_id: 'a', quantity_needed: 1 },
+      { snag_id: 's1', ipc_part_id: 'b', quantity_needed: 1 },
+    ])
+    expect(buildSnagIpcPartLinks(['a'], '')).toEqual([])
+  })
+})
