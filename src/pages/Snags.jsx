@@ -23,6 +23,7 @@ import {
   rankIpcParts,
   selectedIpcPartIds,
 } from '../lib/ipc/snagParts'
+import { useSubView } from '../lib/useSubView'
 
 const SEVERITIES = ['Low', 'Medium', 'High', 'Critical']
 const STATUSES = ['Open', 'In Progress', 'Resolved', "Won't Fix"]
@@ -580,7 +581,7 @@ export default function Snags() {
   const navigate = useNavigate()
   const [logs, setLogs] = useState([])
   const [loading, setLoading] = useState(true)
-  const [view, setView] = useState('list')   // list | add | edit
+  const [view, setView] = useSubView('list')   // list | add | edit
   const [selected, setSelected] = useState(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState(null)
@@ -592,10 +593,12 @@ export default function Snags() {
   const [priceSnapshots, setPriceSnapshots] = useState([])
   const [priceLoadingKey, setPriceLoadingKey] = useState('')
   const [priceInputs, setPriceInputs] = useState({})
-  const activeOptionCodes = activeVehicle?.option_codes || []
+  const activeOptionCodes = activeVehicle?.option_codes
+  const activeAbsentCodes = activeVehicle?.option_codes_absent
+  // Picker hides only lines that definitely don't fit this car; "not sure" codes keep their lines.
   const applicableIpcParts = useMemo(() =>
-    filterByVehicleOptions(ipcParts, activeOptionCodes),
-    [ipcParts, activeOptionCodes])
+    filterByVehicleOptions(ipcParts, { option_codes: activeOptionCodes, option_codes_absent: activeAbsentCodes }),
+    [ipcParts, activeOptionCodes, activeAbsentCodes])
 
   const [offlineCopy, setOfflineCopy] = useState(false)
   const [loadError, setLoadError] = useState(null)

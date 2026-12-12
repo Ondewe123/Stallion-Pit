@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useVehicle } from '../contexts/VehicleContext'
 import { supabase } from '../lib/supabase'
-import { filterParts, groupOptions } from '../lib/ipc/search'
-import { filterByVehicleOptions } from '../lib/ipc/optionCodes'
+import { filterParts, groupOptions, sortIpcParts } from '../lib/ipc/search'
+import { sortByVehicleOptions } from '../lib/ipc/optionCodes'
 import { isCurrentVehicleRequest, scopeVehicleLoad } from '../lib/ipc/vehicleScope'
 import { fetchAllRows } from '../lib/supabase/fetchAllRows'
 import { localToday } from '../lib/dates'
@@ -282,10 +282,14 @@ export default function Ipc() {
   const catalogForActiveVehicle = scoped.catalog
   const diagramsForActiveVehicle = scoped.diagrams
   const rawPartsForActiveVehicle = scoped.parts
-  const activeOptionCodes = activeVehicle?.option_codes || []
+  const activeOptionCodes = activeVehicle?.option_codes
+  const activeAbsentCodes = activeVehicle?.option_codes_absent
+  // Item numbers in number order, versions by part number; lines that don't fit
+  // this car's option codes stay listed, greyed, at the bottom.
   const partsForActiveVehicle = useMemo(() =>
-    filterByVehicleOptions(rawPartsForActiveVehicle, activeOptionCodes),
-    [rawPartsForActiveVehicle, activeOptionCodes])
+    sortByVehicleOptions(sortIpcParts(rawPartsForActiveVehicle), { option_codes: activeOptionCodes, option_codes_absent: activeAbsentCodes }),
+    [rawPartsForActiveVehicle, activeOptionCodes, activeAbsentCodes])
+  const misfitCount = useMemo(() => partsForActiveVehicle.filter(p => p.optionMisfit).length, [partsForActiveVehicle])
   const errorForActiveVehicle = scoped.error
 
   const groups = useMemo(() => groupOptions(diagramsForActiveVehicle), [diagramsForActiveVehicle])
@@ -329,7 +333,7 @@ export default function Ipc() {
         <h2>IPC</h2>
         <p className="page-sub">
           {activeVehicle.name}{activeVehicle.vin ? ` - VIN ${activeVehicle.vin}` : ''}
-          {catalogForActiveVehicle ? ` - ${diagramsForActiveVehicle.length} diagrams - ${partsForActiveVehicle.length} applicable parts` : ''}
+          {catalogForActiveVehicle ? ` - ${diagramsForActiveVehicle.length} diagrams - ${partsForActiveVehicle.length - misfitCount} applicable parts${misfitCount ? ` - ${misfitCount} not for this car (greyed)` : ''}` : ''}
         </p>
       </div>
       {errorForActiveVehicle && <div className="form-error">{errorForActiveVehicle}</div>}
@@ -451,10 +455,13 @@ export default function Ipc() {
                   <table className="data-table">
                     <thead><tr><th>Item</th><th>Part Number</th><th>Name</th><th>Qty</th><th>Replacement</th><th>Notes</th><th></th></tr></thead>
                     <tbody>{shownParts.map(part => (
-                      <tr key={part.id}>
+                      <tr key={part.id} className={part.optionMisfit ? 'ipc-part-misfit' : undefined}>
                         <td className="mono">{part.item_no || '-'}</td>
                         <td className="mono primary">{part.part_number}</td>
-                        <td>{part.name}</td>
+                        <td>
+                          {part.name}
+                          {part.optionMisfit && <div className="ipc-misfit-tag">Not for this car: {part.optionMisfit}</div>}
+                        </td>
                         <td className="mono">{part.quantity || '-'}</td>
                         <td className="mono">{part.replacement_numbers || '-'}</td>
                         <td style={{ fontSize: 12, color: 'var(--text-faint)' }}>{[part.usage, part.remarks].filter(Boolean).join(' - ') || '-'}</td>

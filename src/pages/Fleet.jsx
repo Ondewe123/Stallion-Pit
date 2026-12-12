@@ -5,6 +5,7 @@ import { vehicleRenewals, worstRenewalStatus } from '../lib/calc/renewals'
 import { buildOptionCodeCandidates } from '../lib/ipc/optionCodes'
 import { fetchAllRows } from '../lib/supabase/fetchAllRows'
 import { localToday } from '../lib/dates'
+import { useSubView } from '../lib/useSubView'
 
 const today = localToday
 const RENEWAL_BADGE = { overdue: 'badge-red', soon: 'badge-amber', ok: 'badge-green' }
@@ -354,7 +355,7 @@ function VehicleDetail({ vehicle, onEdit, onBack }) {
 
 export default function Fleet() {
   const { vehicles, refreshVehicles, selectVehicle } = useVehicle()
-  const [view, setView] = useState('list')
+  const [view, setView] = useSubView('list')
   const [selected, setSelected] = useState(null)
   const [optionCandidates, setOptionCandidates] = useState([])
   const [optionCodesLoading, setOptionCodesLoading] = useState(false)
@@ -435,7 +436,7 @@ export default function Fleet() {
     </div>
   )
 
-  if (view === 'edit') return (
+  if (view === 'edit' && selected) return (
     <div className="page">
       <div className="page-header"><h2>Edit Vehicle</h2><p className="page-sub">{selected?.name}</p></div>
       {error && <div className="form-error">{error}</div>}

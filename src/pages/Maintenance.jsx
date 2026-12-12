@@ -4,6 +4,7 @@ import { useVehicle } from '../contexts/VehicleContext'
 import { supabase } from '../lib/supabase'
 import { DUE_SOON_KM, DUE_SOON_DAYS, addMonths, evaluate, computeNextDue, byUrgency } from '../lib/calc/maintenance'
 import { localToday } from '../lib/dates'
+import { useSubView } from '../lib/useSubView'
 
 const PRIORITY = { 1: { label: 'Critical', badge: 'badge-red' }, 2: { label: 'High', badge: 'badge-amber' }, 3: { label: 'Normal', badge: 'badge-gold' }, 4: { label: 'Low', badge: 'badge' } }
 const DIFF_BADGE = { Easy: 'badge-green', Moderate: 'badge-gold', Hard: 'badge-amber', Pro: 'badge-red' }
@@ -162,7 +163,7 @@ export default function Maintenance() {
   const [items, setItems] = useState([])
   const [currentOdo, setCurrentOdo] = useState(0)
   const [loading, setLoading] = useState(true)
-  const [view, setView] = useState('list')
+  const [view, setView] = useSubView('list')
   const [selected, setSelected] = useState(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState(null)

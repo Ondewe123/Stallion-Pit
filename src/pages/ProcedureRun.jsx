@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { useParams } from 'react-router-dom'
+import { useBack } from '../lib/useSubView'
 import { getRun, sendQueueEntry } from '../lib/procedures/api'
 import { runProgress } from '../lib/procedures/progress'
 import { runCacheKey as cacheKey } from '../lib/snagsCache'
@@ -79,6 +80,7 @@ function StepCard({ row, failedError, isCurrent, onSave, finished, busy }) {
 
 export default function ProcedureRun() {
   const { runId } = useParams()
+  const goBack = useBack('/snags')
   const storage = useMemo(() => safeStorage(typeof window !== 'undefined' ? window : undefined), [])
   const [run, setRun] = useState(null)
   const hasRun = useRef(false)
@@ -213,7 +215,7 @@ export default function ProcedureRun() {
   if (loadError && !run) return (
     <div className="page">
       <div className="form-error">Could not open this run: {loadError}. It needs signal the first time it is opened on this device.</div>
-      <Link to="/snags" className="btn-back">← Snags</Link>
+      <button className="btn-back" onClick={goBack}>← Back</button>
     </div>
   )
   if (!run) return <div className="page"><div className="placeholder-card"><p>Loading…</p></div></div>
@@ -222,7 +224,7 @@ export default function ProcedureRun() {
 
   return (
     <div className="page run-page">
-      <Link to="/snags" className="btn-back">← Snags</Link>
+      <button className="btn-back" onClick={goBack}>← Back</button>
       <div className="page-header">
         <h2>{run.procedures?.title || 'Procedure'}</h2>
         {run.snags?.title && <p className="page-sub">Snag: {run.snags.title}</p>}

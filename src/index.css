@@ -1075,6 +1075,18 @@ input::placeholder { color: var(--text-faint); }
   z-index: 1;
 }
 
+/* Parts lines that don't fit the car's option codes: kept, greyed, listed last. */
+.ipc-part-misfit > td,
+li.ipc-part-misfit > .addpart-result-main {
+  opacity: 0.5;
+}
+.ipc-misfit-tag {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--text-faint);
+}
+
 @media (max-width: 1200px) {
   .ipc-detail-pane {
     grid-template-columns: 1fr;

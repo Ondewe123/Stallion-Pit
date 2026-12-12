@@ -95,3 +95,25 @@ export function groupOptions(diagrams) {
   }
   return [...counts.values()].sort((a, b) => String(a.value).localeCompare(String(b.value)))
 }
+
+const naturalCompare = (a, b) => String(a ?? '').localeCompare(String(b ?? ''), undefined, { numeric: true })
+
+function itemNumberValue(itemNo) {
+  const match = String(itemNo ?? '').trim().match(/^(\d+)/)
+  return match ? Number(match[1]) : Infinity
+}
+
+// Parts list order: diagram (group, subgroup), then item number as a number
+// (2 before 10), then each item's versions by part number, lowest first.
+// Rows with no item number ("-----") go last within their diagram.
+export function compareIpcParts(a, b) {
+  return naturalCompare(a.catalog_group, b.catalog_group)
+    || naturalCompare(a.subgroup, b.subgroup)
+    || itemNumberValue(a.item_no) - itemNumberValue(b.item_no) || 0
+    || naturalCompare(a.item_no, b.item_no)
+    || naturalCompare(a.part_number, b.part_number)
+}
+
+export function sortIpcParts(parts) {
+  return [...(parts || [])].sort(compareIpcParts)
+}

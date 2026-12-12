@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
-import { useLocation, useNavigate } from 'react-router-dom'
+import { useLocation } from 'react-router-dom'
+import { useSubView } from '../lib/useSubView'
 import {
   ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip,
 } from 'recharts'
@@ -481,12 +482,14 @@ export default function FuelLog() {
   const [logs, setLogs] = useState([])
   const [loading, setLoading] = useState(true)
   const location = useLocation()
-  const [view, setView] = useState(() => (location.state?.add ? 'add' : 'list'))   // list | add | edit
-  const navigate = useNavigate()
-  // Opened from the dashboard's Log fuel button: drop the one-shot flag so a reload shows the list.
+  const [subView, setView] = useSubView('list')   // list | add | edit
+  // Opened from the dashboard's Log fuel button: this history entry becomes the form,
+  // so Cancel, Save and Back all return to the dashboard.
+  const openAdd = Boolean(location.state?.add)
   useEffect(() => {
-    if (location.state?.add) navigate(location.pathname, { replace: true, state: null })
-  }, [location.state, location.pathname, navigate])
+    if (openAdd) setView('add', { replace: true })
+  }, [openAdd, setView])
+  const view = openAdd ? 'add' : subView
   const [selected, setSelected] = useState(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState(null)
