@@ -1,11 +1,18 @@
 import { describe, expect, it } from 'vitest'
-import { chapterOf, groupByChapter, loadPins, matchesQuery, pinnedOnTop, savePins, OWN_KEY } from './organise'
+import { chapterLabel, chapterOf, groupByChapter, loadPins, matchesQuery, pinnedOnTop, savePins, OWN_KEY } from './organise'
 
 const haynes = [{ ref: 'HAYNES', kind: 'haynes' }]
 
 describe('chapterOf', () => {
   it('reads Renault MR 307 section numbers', () => {
     expect(chapterOf({ title: 'MR307 3.12 Front brake pads' })).toEqual({ manual: 'MR 307', chapter: '3', section: '3.12', rest: 'Front brake pads' })
+  })
+  it('reads ElsaWin repair groups and names them', () => {
+    const elsa = [{ ref: 'ELSA-40', kind: 'other' }]
+    expect(chapterOf({ title: '40.25 Removing drive shaft', sources: elsa })).toMatchObject({ manual: 'ElsaWin', chapter: '40', section: '40.25' })
+    expect(chapterLabel('ElsaWin', '40')).toBe('40 Front suspension and drive shafts')
+    expect(chapterLabel('ElsaWin', '00')).toBe('00 Technical data')
+    expect(chapterLabel('ElsaWin', '99')).toBe('Chapter 99')
   })
   it('reads Haynes section numbers including lettered chapters', () => {
     expect(chapterOf({ title: '4A.07 Fuel tank - removal', sources: haynes })).toMatchObject({ manual: 'Haynes', chapter: '4A', section: '4A.07' })
