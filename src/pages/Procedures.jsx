@@ -6,21 +6,11 @@ import {
   addPartToSnag, applyImport, deleteProcedure, findByExternalKey, getProcedure, listProcedures,
   getStepImageUrl, listVehiclesWithVin, loadIpcPartsForNumbers, setProcedureStatus, startRun, updateStep,
 } from '../lib/procedures/api'
+import { groupByChapter, loadPins, matchesQuery, pinnedOnTop, savePins } from '../lib/procedures/organise'
+import '../styles/procedures.css'
 
 const SOURCE_BADGE = { haynes: 'badge-gold', wis: 'badge-green', other: 'badge' }
 const msg = e => e?.message || String(e)
-
-// Groups procedures by job_key so the Haynes and WIS versions of one job sit together.
-export function groupByJob(procedures) {
-  const groups = new Map()
-  for (const p of procedures || []) {
-    if (!groups.has(p.job_key)) groups.set(p.job_key, [])
-    groups.get(p.job_key).push(p)
-  }
-  return [...groups.entries()]
-    .map(([job_key, items]) => ({ job_key, items }))
-    .sort((a, b) => a.items[0].title.localeCompare(b.items[0].title))
-}
 
 function SourceBadges({ sources }) {
   return (sources || []).map(s => (
@@ -267,6 +257,33 @@ function ProcedureDetail({ id, snagContext, onBack, onUse, onChanged, starting }
   )
 }
 
+function ProcedureRow({ p, pinned, onOpen, onTogglePin, onUse, busy, snagContext }) {
+  return (
+    <li className="proc-row">
+      <button className="proc-row-main" title={p.title} onClick={() => onOpen(p.id)}>
+        {p.section && <span className="proc-row-sec">{p.section}</span>}
+        <span className="proc-row-title">{p.shortTitle || p.title}</span>
+      </button>
+      <span className="proc-row-meta">
+        {p.openRunCount > 0 && <span className="badge badge-gold">in progress</span>}
+        {p.verifyCount > 0 && <span className="proc-row-verify" title="Steps marked verify">{p.verifyCount} verify</span>}
+        <span className="proc-row-steps">{p.stepCount} steps</span>
+        {p.status === 'checked'
+          ? <span className="badge badge-green">checked</span>
+          : <span className="proc-row-draft" title="Not yet checked against the manual">draft</span>}
+        {snagContext && <button className="row-btn" onClick={() => onUse(p)} disabled={busy}>Use</button>}
+        <button
+          className={`proc-pin${pinned ? ' on' : ''}`}
+          aria-pressed={pinned}
+          aria-label={pinned ? `Unpin ${p.title}` : `Pin ${p.title}`}
+          title={pinned ? 'Unpin' : 'Pin to the top'}
+          onClick={() => onTogglePin(p.id)}
+        >{pinned ? '★' : '☆'}</button>
+      </span>
+    </li>
+  )
+}
+
 export default function Procedures() {
   const { activeVehicle } = useVehicle()
   const location = useLocation()
@@ -290,7 +307,31 @@ export default function Procedures() {
   }, [activeVehicle])
   useEffect(() => { fetchList() }, [fetchList])
 
-  const groups = useMemo(() => groupByJob(procedures), [procedures])
+  const [query, setQuery] = useState('')
+  const [openKeys, setOpenKeys] = useState(() => new Set())
+  const [pinVersion, setPinVersion] = useState(0)
+  const vehicleId = activeVehicle?.id
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- pinVersion re-reads storage after a pin change
+  const pins = useMemo(() => (vehicleId ? loadPins(vehicleId) : []), [vehicleId, pinVersion])
+
+  const searching = query.trim().length > 0
+  const shown = useMemo(() => procedures.filter(p => matchesQuery(p, query)), [procedures, query])
+  const chapters = useMemo(() => groupByChapter(shown), [shown])
+  const onTop = useMemo(() => (searching ? [] : pinnedOnTop(procedures, pins)), [procedures, pins, searching])
+  const pinSet = useMemo(() => new Set(pins), [pins])
+
+  const togglePin = id => {
+    const next = pinSet.has(id) ? pins.filter(x => x !== id) : [...pins, id]
+    savePins(vehicleId, next)
+    setPinVersion(v => v + 1)
+  }
+  const toggleChapter = key => setOpenKeys(prev => {
+    const next = new Set(prev)
+    if (next.has(key)) next.delete(key); else next.add(key)
+    return next
+  })
+  const allOpen = chapters.length > 0 && chapters.every(g => openKeys.has(g.key))
+  const setAll = open => setOpenKeys(open ? new Set(chapters.map(g => g.key)) : new Set())
 
   const onFile = async e => {
     const fileInput = e.target
@@ -402,24 +443,74 @@ export default function Procedures() {
         <ProcedureDetail id={selectedId} snagContext={snagContext} onBack={() => setSelectedId(null)} onUse={startOnSnag} onChanged={fetchList} starting={busy} />
       ) : loading ? (
         <div className="placeholder-card"><p>Loading…</p></div>
-      ) : groups.length === 0 ? (
+      ) : procedures.length === 0 ? (
         <div className="placeholder-card"><span>📘</span><p>No procedures yet for this vehicle. Use “Import procedure” to add one from a procedure file.</p></div>
       ) : (
-        groups.map(g => (
-          <div key={g.job_key} className="card proc-block">
-            {g.items.map(p => (
-              <div key={p.id} className="proc-list-row">
-                <button className="proc-list-title" onClick={() => setSelectedId(p.id)}>{p.title}</button>
-                <div className="proc-meta">
-                  <SourceBadges sources={p.sources} />
-                  <span className={`badge ${p.status === 'checked' ? 'badge-green' : 'badge-amber'}`}>{p.status}</span>
-                  <span className="proc-source">{p.stepCount} steps{p.verifyCount ? ` · ${p.verifyCount} to verify` : ''}{p.runCount ? ` · ${p.runCount} run${p.runCount > 1 ? 's' : ''}` : ''}</span>
-                  {snagContext && <button className="row-btn" onClick={() => startOnSnag(p)} disabled={busy}>Use on this snag</button>}
-                </div>
-              </div>
-            ))}
+        <div className="proc-library">
+          <div className="proc-toolbar">
+            <input
+              type="search"
+              className="proc-search"
+              placeholder="Search procedures, e.g. pads, 3.12, timing belt"
+              aria-label="Search procedures"
+              value={query}
+              onChange={e => setQuery(e.target.value)}
+            />
+            <span className="proc-toolbar-count">
+              {searching ? `${shown.length} of ${procedures.length} match` : `${procedures.length} procedures · ${chapters.length} groups`}
+            </span>
+            {!searching && chapters.length > 1 && (
+              <button className="row-btn" onClick={() => setAll(!allOpen)}>{allOpen ? 'Collapse all' : 'Expand all'}</button>
+            )}
           </div>
-        ))
+
+          {onTop.length > 0 && (
+            <section className="proc-group proc-group-pinned">
+              <div className="proc-group-head proc-group-head-static">
+                <span className="proc-group-name">In progress and pinned</span>
+                <span className="proc-group-count">{onTop.length}</span>
+              </div>
+              <ul className="proc-rows">
+                {onTop.map(p => (
+                  <ProcedureRow key={p.id} p={p} pinned={pinSet.has(p.id)} onOpen={setSelectedId} onTogglePin={togglePin}
+                    onUse={startOnSnag} busy={busy} snagContext={snagContext} />
+                ))}
+              </ul>
+            </section>
+          )}
+
+          {searching && shown.length === 0 && (
+            <div className="proc-empty">Nothing matches “{query.trim()}”. Try one word, or a section number like 3.12.</div>
+          )}
+
+          {chapters.map(g => {
+            const open = searching || openKeys.has(g.key)
+            const started = g.items.filter(p => p.openRunCount > 0).length
+            const toVerify = g.items.filter(p => p.verifyCount > 0).length
+            return (
+              <section key={g.key} className="proc-group">
+                <button className="proc-group-head" aria-expanded={open} onClick={() => toggleChapter(g.key)} disabled={searching}>
+                  <span className={`proc-group-chev${open ? ' open' : ''}`} aria-hidden="true">›</span>
+                  {g.manual && <span className="proc-group-manual">{g.manual}</span>}
+                  <span className="proc-group-name">{g.label}</span>
+                  <span className="proc-group-count">{g.items.length}</span>
+                  <span className="proc-group-sum">
+                    {started > 0 && <span className="proc-group-flag">{started} in progress</span>}
+                    {toVerify > 0 && <span>{toVerify} with steps to verify</span>}
+                  </span>
+                </button>
+                {open && (
+                  <ul className="proc-rows">
+                    {g.items.map(p => (
+                      <ProcedureRow key={p.id} p={p} pinned={pinSet.has(p.id)} onOpen={setSelectedId} onTogglePin={togglePin}
+                        onUse={startOnSnag} busy={busy} snagContext={snagContext} />
+                    ))}
+                  </ul>
+                )}
+              </section>
+            )
+          })}
+        </div>
       )}
     </div>
   )
