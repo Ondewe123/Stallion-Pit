@@ -3,6 +3,7 @@
 
 import { supabase } from '../supabase'
 import { drainQueue, isNewer, queuedRunIds } from './tickQueue'
+import { fetchAllRows } from '../supabase/fetchAllRows'
 
 const wrap = async fn => {
   try {
@@ -14,11 +15,13 @@ const wrap = async fn => {
 
 export function listProcedures(vehicleId) {
   return wrap(async () => {
-    const { data, error } = await supabase
+    // Paged: Supabase returns at most 1,000 rows per request, and a full manual has more.
+    const { data, error } = await fetchAllRows(() => supabase
       .from('procedures')
       .select('id, job_key, external_key, title, system, status, sources, updated_at, procedure_steps(step_no, verify), procedure_runs(id, status)')
       .eq('vehicle_id', vehicleId)
       .order('title')
+      .order('id'))
     if (error) return { data: null, error }
     const rows = (data || []).map(p => ({
       ...p,
