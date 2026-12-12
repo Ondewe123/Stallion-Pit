@@ -7,6 +7,7 @@ import { toWorkOrderPartRows } from '../lib/ipc/snagParts'
 import { localToday } from '../lib/dates'
 import { jobToBuySummary } from '../lib/calc/toBuy'
 import AddPartPanel from '../components/AddPartPanel'
+import { useSubView } from '../lib/useSubView'
 
 const STATUS_BADGE = { Open: 'badge-amber', 'In Progress': 'badge-gold', Closed: 'badge-green', Cancelled: 'badge' }
 const STATUSES = ['Open', 'In Progress', 'Closed', 'Cancelled']
@@ -77,7 +78,7 @@ export default function WorkOrders() {
   const [orders, setOrders] = useState([])
   const [loading, setLoading] = useState(true)
   const [filter, setFilter] = useState('All')
-  const [view, setView] = useState('list')         // list | editor
+  const [view, setView] = useSubView('list')         // list | editor
   const [wo, setWo] = useState(null)                // current WO (with nested parts + schedule links)
   const [schedules, setSchedules] = useState([])    // vehicle's maintenance_schedules
   const [snags, setSnags] = useState([])            // vehicle's snags (open or linked)
@@ -108,7 +109,7 @@ export default function WorkOrders() {
 
   // load full editor data for a WO id
   // returns false (and keeps whatever is on screen) if the reload fails
-  const openEditor = useCallback(async (woId) => {
+  const openEditor = useCallback(async (woId, viewOpts) => {
     setError(null); setCloseConfirm(false); setPartForm(null)
     const [{ data: woRow, error: eWo }, { data: sch, error: eSch }, { data: sn, error: eSn }] = await Promise.all([
       supabase.from('work_orders').select('*, work_order_parts(*), work_order_schedule_items(maintenance_schedule_id)').eq('id', woId).single(),
@@ -122,9 +123,9 @@ export default function WorkOrders() {
     }
     setWo(woRow); setSchedules(sch || [])
     setSnags((sn || []).filter(s => s.work_order_id === woId || ['Open', 'In Progress'].includes(s.status)))
-    setView('editor')
+    setView('editor', viewOpts)
     return true
-  }, [activeVehicle])
+  }, [activeVehicle, setView])
 
   // ── create / update header ──
   const saveHeader = async (form) => {
@@ -285,7 +286,9 @@ export default function WorkOrders() {
     const id = location.state?.openJob
     if (id && view === 'list' && !loading) {
       navigate(location.pathname, { replace: true, state: {} }) // clear so it doesn't re-fire
-      queueMicrotask(() => openEditor(id)) // async like every other load; keeps setState out of the effect body
+      // async like every other load; keeps setState out of the effect body. The editor replaces
+      // this history entry, so Back returns to the page that opened the job.
+      queueMicrotask(() => openEditor(id, { replace: true }))
     }
   }, [location, view, loading, navigate, openEditor])
 
@@ -296,10 +299,10 @@ export default function WorkOrders() {
       setPendingSnag(st.newFromSnag.id)
       setPendingSnagTitle(st.newFromSnag.title || '')
       setPendingSnagIpcParts(st.newFromSnag.ipcParts || [])
-      setWo(null); setView('editor')
-      navigate(location.pathname, { replace: true, state: {} }) // clear so it doesn't re-fire
+      setWo(null)
+      setView('editor', { replace: true }) // replaces this entry (and clears the one-shot state), so Back returns to Snags
     }
-  }, [location, view, loading, navigate])
+  }, [location, view, loading, setView])
 
   // ───────── editor ─────────
   if (view === 'editor') {
@@ -310,7 +313,7 @@ export default function WorkOrders() {
     return (
       <div className="page">
         <div className="page-header">
-          <button className="row-btn" onClick={() => { setWo(null); setIpcAddOpen(false); setView('list'); fetchList() }} style={{ marginBottom: 8 }}>← All jobs</button>
+          <button className="row-btn" onClick={() => { setWo(null); setIpcAddOpen(false); setView('list'); fetchList() }} style={{ marginBottom: 8 }}>← Back</button>
           <h2>{wo?.id ? wo.title : 'New Work Order'} {wo?.id && <span className={`badge ${STATUS_BADGE[wo.status]}`}>{wo.status}</span>}</h2>
           <p className="page-sub">{activeVehicle.name} · {activeVehicle.year} {activeVehicle.make} {activeVehicle.model}{currentOdo ? ` · now ${currentOdo.toLocaleString()} km` : ''}</p>
         </div>

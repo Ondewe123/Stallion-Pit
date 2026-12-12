@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react'
 import { useVehicle } from '../contexts/VehicleContext'
 import { supabase } from '../lib/supabase'
 import { localToday } from '../lib/dates'
+import { useSubView } from '../lib/useSubView'
 
 const STATES = ['Pending', 'Stored', 'Permanent']
 const STATE_BADGE = { Pending: 'badge-gold', Stored: 'badge-amber', Permanent: 'badge-red' }
@@ -73,7 +74,7 @@ export default function Dtc() {
   const [workOrders, setWorkOrders] = useState([])
   const [currentOdo, setCurrentOdo] = useState(0)
   const [loading, setLoading] = useState(true)
-  const [view, setView] = useState('list')
+  const [view, setView] = useSubView('list')
   const [selected, setSelected] = useState(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState(null)

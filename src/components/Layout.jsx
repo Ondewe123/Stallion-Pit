@@ -1,4 +1,5 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
+import { useScrollMemory } from '../lib/useScrollMemory'
 import { drainAllQueues } from '../lib/procedures/api'
 import { safeStorage } from '../lib/procedures/tickQueue'
 import { NavLink, Outlet, useNavigate, useLocation } from 'react-router-dom'
@@ -39,6 +40,8 @@ export default function Layout() {
   const { theme, setTheme } = useTheme()
   const navigate = useNavigate()
   const location = useLocation()
+  const mainRef = useRef(null)
+  useScrollMemory(mainRef)
   const [collapsed, setCollapsed] = useState(false)
   const [moreOpen, setMoreOpen] = useState(false)
 
@@ -112,7 +115,7 @@ export default function Layout() {
         </div>
       </header>
 
-      <main className="main-content">
+      <main className="main-content" ref={mainRef}>
         <Outlet />
       </main>
 
