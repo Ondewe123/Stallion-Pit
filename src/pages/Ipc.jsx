@@ -7,6 +7,7 @@ import { isCurrentVehicleRequest, scopeVehicleLoad } from '../lib/ipc/vehicleSco
 import { fetchAllRows } from '../lib/supabase/fetchAllRows'
 import { localToday } from '../lib/dates'
 import { partInput, toJobPartRow, toWantedPartRow } from '../lib/calc/addPart'
+import { buildSnagIpcPartLinks } from '../lib/ipc/snagParts'
 import { branchLabel, buildDiagramTree, diagramTitle, pathToDiagram } from '../lib/ipc/tree'
 
 const copyText = async (text) => {
@@ -95,6 +96,9 @@ export default function Ipc() {
   const [openJobs, setOpenJobs] = useState([])
   const [buyTargets, setBuyTargets] = useState({})   // part id -> 'wanted' | work order id
   const [addingPartId, setAddingPartId] = useState('')
+  const [ticked, setTicked] = useState(() => new Set())   // part ids ticked for a batch action
+  const [batchSnagId, setBatchSnagId] = useState('')
+  const [batchAttaching, setBatchAttaching] = useState(false)
   const [openNodes, setOpenNodes] = useState({})   // branch or group key -> open?
   const detailRef = useRef(null)
 
@@ -119,6 +123,8 @@ export default function Ipc() {
       setDiagrams([])
       setParts([])
       setSelectedDiagramId('')
+      setTicked(new Set())
+      setBatchSnagId('')
 
       const { data: cat, error: catErr } = await supabase
         .from('ipc_catalogs').select('*').eq('vehicle_id', vehicleId).maybeSingle()
@@ -216,6 +222,34 @@ export default function Ipc() {
     }
     const where = target === 'wanted' ? 'the wish list' : `job "${openJobs.find(j => j.id === target)?.title || ''}"`
     setAssignMessage({ type: 'success', text: `Added ${input.qty} × ${part.part_number} to ${where}.` })
+  }
+
+  const toggleTick = (id) => setTicked(current => {
+    const next = new Set(current)
+    if (next.has(id)) next.delete(id)
+    else next.add(id)
+    return next
+  })
+
+  const attachTickedToSnag = async () => {
+    const rows = buildSnagIpcPartLinks([...ticked], batchSnagId)
+    if (!rows.length) {
+      setAssignMessage({ type: 'error', text: 'Tick at least one part and choose a snag first.' })
+      return
+    }
+    setBatchAttaching(true)
+    setAssignMessage(null)
+    const { error: attachError } = await supabase
+      .from('snag_ipc_parts')
+      .upsert(rows, { onConflict: 'snag_id,ipc_part_id', ignoreDuplicates: true })
+    setBatchAttaching(false)
+    if (attachError) {
+      setAssignMessage({ type: 'error', text: attachError.message })
+      return
+    }
+    const snag = snags.find(item => item.id === batchSnagId)
+    setAssignMessage({ type: 'success', text: `Attached ${rows.length} part${rows.length === 1 ? '' : 's'}${snag ? ` to "${snag.title}"` : ''}.` })
+    setTicked(new Set())
   }
 
   const assignPartToSnag = async (part) => {
@@ -451,11 +485,58 @@ export default function Ipc() {
                   <span>Parts</span>
                   <strong>{shownParts.length}</strong>
                 </div>
+                {ticked.size > 0 && (
+                  <div className="ipc-batch-bar" role="region" aria-label="Ticked parts">
+                    <span className="ipc-batch-count"><strong>{ticked.size}</strong> ticked</span>
+                    <select
+                      value={batchSnagId}
+                      onChange={e => setBatchSnagId(e.target.value)}
+                      disabled={snagsLoading || snags.length === 0}
+                      aria-label="Snag to attach the ticked parts to"
+                    >
+                      <option value="">{snagsLoading ? 'Loading snags...' : snags.length ? 'Choose a snag...' : 'No snags yet'}</option>
+                      {snags.map(snag => (
+                        <option key={snag.id} value={snag.id}>{snag.title} ({snag.status})</option>
+                      ))}
+                    </select>
+                    <button
+                      className="row-btn vehicle-tab-active"
+                      onClick={attachTickedToSnag}
+                      disabled={!batchSnagId || batchAttaching}
+                    >
+                      {batchAttaching ? 'Attaching...' : 'Attach to snag'}
+                    </button>
+                    <button className="row-btn" onClick={() => setTicked(new Set())} disabled={batchAttaching}>Clear</button>
+                  </div>
+                )}
                 <div className="table-wrapper ipc-parts-table">
                   <table className="data-table">
-                    <thead><tr><th>Item</th><th>Part Number</th><th>Name</th><th>Qty</th><th>Replacement</th><th>Notes</th><th></th></tr></thead>
+                    <thead><tr>
+                      <th className="ipc-tick-cell">
+                        <input
+                          type="checkbox"
+                          aria-label="Tick all parts shown"
+                          checked={shownParts.length > 0 && shownParts.every(p => ticked.has(p.id))}
+                          onChange={e => setTicked(current => {
+                            const next = new Set(current)
+                            shownParts.forEach(p => (e.target.checked ? next.add(p.id) : next.delete(p.id)))
+                            return next
+                          })}
+                        />
+                      </th>
+                      <th>Item</th><th>Part Number</th><th>Name</th><th>Qty</th><th>Replacement</th><th>Notes</th><th></th></tr></thead>
                     <tbody>{shownParts.map(part => (
-                      <tr key={part.id} className={part.optionMisfit ? 'ipc-part-misfit' : undefined}>
+                      <tr key={part.id} className={[part.optionMisfit && 'ipc-part-misfit', ticked.has(part.id) && 'is-ticked'].filter(Boolean).join(' ') || undefined}>
+                        <td className="ipc-tick-cell">
+                          <label className="ipc-tick">
+                            <input
+                              type="checkbox"
+                              checked={ticked.has(part.id)}
+                              onChange={() => toggleTick(part.id)}
+                              aria-label={`Tick item ${part.item_no || ''} ${part.part_number}`}
+                            />
+                          </label>
+                        </td>
                         <td className="mono">{part.item_no || '-'}</td>
                         <td className="mono primary">{part.part_number}</td>
                         <td>

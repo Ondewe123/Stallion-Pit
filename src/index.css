@@ -1064,6 +1064,24 @@ input::placeholder { color: var(--text-faint); }
   letter-spacing: 0;
 }
 
+.ipc-batch-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--accent-soft);
+}
+.ipc-batch-count { font-size: 13px; color: var(--text); margin-right: 4px; }
+.ipc-batch-count strong { color: var(--accent); font-family: var(--font-mono); }
+.ipc-batch-bar select { flex: 1 1 140px; min-width: 0; max-width: 320px; width: auto; height: auto; padding: 6px 8px; font-size: 13px; }
+.ipc-tick-cell { width: 36px; padding-left: 8px !important; padding-right: 0 !important; }
+.ipc-tick { display: flex; align-items: center; justify-content: center; min-width: 32px; min-height: 32px; cursor: pointer; }
+.ipc-tick-cell input { width: 16px; height: 16px; accent-color: var(--accent); cursor: pointer; }
+.ipc-parts-table tr.is-ticked td { background: var(--accent-soft); }
+@media (max-width: 900px) { .ipc-tick { min-width: 40px; min-height: 40px; } .ipc-tick-cell input { width: 20px; height: 20px; } }
+
 .ipc-parts-table {
   max-height: 64vh;
   overflow: auto;
