@@ -8,6 +8,15 @@ import {
 } from '../lib/procedures/api'
 import { groupByChapter, loadPins, matchesQuery, pinnedOnTop, savePins } from '../lib/procedures/organise'
 import '../styles/procedures.css'
+import { useSubView } from '../lib/useSubView'
+
+const LIST_STATE_KEY = 'sp.procedureList'
+function readListState() {
+  try { return JSON.parse(sessionStorage.getItem(LIST_STATE_KEY) || '{}') || {} } catch { return {} }
+}
+function writeListState(state) {
+  try { sessionStorage.setItem(LIST_STATE_KEY, JSON.stringify(state)) } catch { /* ignore */ }
+}
 
 const SOURCE_BADGE = { haynes: 'badge-gold', wis: 'badge-green', other: 'badge' }
 const msg = e => e?.message || String(e)
@@ -292,7 +301,10 @@ export default function Procedures() {
   const [procedures, setProcedures] = useState([])
   const [loading, setLoading] = useState(true)
   const [listError, setListError] = useState(null)
-  const [selectedId, setSelectedId] = useState(null)
+  // The open procedure is a history entry, so Back (phone, browser or "← All procedures") returns to the list.
+  const [view, setView] = useSubView('list')
+  const selectedId = view.startsWith('p:') ? view.slice(2) : null
+  const setSelectedId = useCallback(id => setView(id ? `p:${id}` : 'list'), [setView])
   const [plan, setPlan] = useState(null)
   const [importErrors, setImportErrors] = useState([])
   const [importSaved, setImportSaved] = useState(false)
@@ -307,10 +319,20 @@ export default function Procedures() {
   }, [activeVehicle])
   useEffect(() => { fetchList() }, [fetchList])
 
-  const [query, setQuery] = useState('')
-  const [openKeys, setOpenKeys] = useState(() => new Set())
-  const [pinVersion, setPinVersion] = useState(0)
+  // Search and open chapters are kept per car for this browser session, so they are still
+  // there when you come back from a procedure, a run or another page.
+  const [listState, setListState] = useState(readListState)
   const vehicleId = activeVehicle?.id
+  const query = listState[vehicleId]?.query || ''
+  const openKeys = useMemo(() => new Set(listState[vehicleId]?.open || []), [listState, vehicleId])
+  const updateList = patch => setListState(prev => {
+    const cur = prev[vehicleId] || { query: '', open: [] }
+    const next = { ...prev, [vehicleId]: { ...cur, ...patch(cur) } }
+    writeListState(next)
+    return next
+  })
+  const setQuery = q => updateList(() => ({ query: q }))
+  const [pinVersion, setPinVersion] = useState(0)
   // eslint-disable-next-line react-hooks/exhaustive-deps -- pinVersion re-reads storage after a pin change
   const pins = useMemo(() => (vehicleId ? loadPins(vehicleId) : []), [vehicleId, pinVersion])
 
@@ -325,13 +347,11 @@ export default function Procedures() {
     savePins(vehicleId, next)
     setPinVersion(v => v + 1)
   }
-  const toggleChapter = key => setOpenKeys(prev => {
-    const next = new Set(prev)
-    if (next.has(key)) next.delete(key); else next.add(key)
-    return next
-  })
+  const toggleChapter = key => updateList(cur => ({
+    open: cur.open.includes(key) ? cur.open.filter(k => k !== key) : [...cur.open, key],
+  }))
   const allOpen = chapters.length > 0 && chapters.every(g => openKeys.has(g.key))
-  const setAll = open => setOpenKeys(open ? new Set(chapters.map(g => g.key)) : new Set())
+  const setAll = open => updateList(() => ({ open: open ? chapters.map(g => g.key) : [] }))
 
   const onFile = async e => {
     const fileInput = e.target

@@ -23,6 +23,7 @@ import {
   rankIpcParts,
   selectedIpcPartIds,
 } from '../lib/ipc/snagParts'
+import { useSubView } from '../lib/useSubView'
 
 const SEVERITIES = ['Low', 'Medium', 'High', 'Critical']
 const STATUSES = ['Open', 'In Progress', 'Resolved', "Won't Fix"]
@@ -580,7 +581,7 @@ export default function Snags() {
   const navigate = useNavigate()
   const [logs, setLogs] = useState([])
   const [loading, setLoading] = useState(true)
-  const [view, setView] = useState('list')   // list | add | edit
+  const [view, setView] = useSubView('list')   // list | add | edit
   const [selected, setSelected] = useState(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState(null)

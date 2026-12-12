@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react'
 import { useVehicle } from '../contexts/VehicleContext'
 import { supabase } from '../lib/supabase'
 import { localToday } from '../lib/dates'
+import { useSubView } from '../lib/useSubView'
 
 const CATEGORIES = [
   'Oil Change', 'Minor Service', 'Major Service', 'Brakes', 'Tyres',
@@ -111,7 +112,7 @@ export default function ServiceLog() {
   const { activeVehicle } = useVehicle()
   const [logs, setLogs] = useState([])
   const [loading, setLoading] = useState(true)
-  const [view, setView] = useState('list')   // list | add | edit
+  const [view, setView] = useSubView('list')   // list | add | edit
   const [selected, setSelected] = useState(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState(null)

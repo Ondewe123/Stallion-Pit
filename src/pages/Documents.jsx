@@ -3,6 +3,7 @@ import { useAuth } from '../contexts/AuthContext'
 import { useVehicle } from '../contexts/VehicleContext'
 import { supabase } from '../lib/supabase'
 import { KINDS, storagePath, isImage, newId } from '../lib/docs'
+import { useSubView } from '../lib/useSubView'
 
 const BUCKET = 'documents'
 const KIND_BADGE = { Photo: 'badge-green', Receipt: 'badge-gold', Invoice: 'badge-gold', Insurance: 'badge-amber', Inspection: 'badge-amber', Logbook: 'badge', Other: 'badge' }
@@ -24,7 +25,7 @@ export default function Documents() {
   const [thumbs, setThumbs] = useState({})       // id -> signed url (images)
   const [links, setLinks] = useState({ workOrders: [], parts: [], services: [], snags: [] })
   const [loading, setLoading] = useState(true)
-  const [view, setView] = useState('list')        // list | add
+  const [view, setView] = useSubView('list')        // list | add
   const [form, setForm] = useState(EMPTY_FORM)
   const [file, setFile] = useState(null)
   const [saving, setSaving] = useState(false)

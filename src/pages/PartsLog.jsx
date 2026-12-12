@@ -5,6 +5,7 @@ import { supabase } from '../lib/supabase'
 import { computeWarrantyUntil, warrantyStatus } from '../lib/calc/parts'
 import { estimateLandedKes } from '../lib/priceEstimate'
 import { localToday } from '../lib/dates'
+import { useSubView } from '../lib/useSubView'
 
 const CATEGORIES = [
   'Engine', 'Brakes', 'Suspension', 'Filters', 'Electrical',
@@ -254,7 +255,7 @@ export default function PartsLog() {
   const navigate = useNavigate()
   const [logs, setLogs] = useState([])
   const [loading, setLoading] = useState(true)
-  const [view, setView] = useState('list')   // list | add | edit
+  const [view, setView] = useSubView('list')   // list | add | edit
   const [selected, setSelected] = useState(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState(null)
