@@ -1596,3 +1596,27 @@ input:focus, textarea:focus, select:focus { border-color: var(--accent-fill); bo
 
 /* To buy line on job cards (dashboard job board, snags board) */
 .job-card-tobuy { color: var(--accent); font-weight: 600; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+
+/* ---- Known faults ---- */
+.kf-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin: 12px 0 14px; }
+.kf-toolbar input[type="search"] { flex: 1 1 240px; max-width: 360px; }
+.kf-group { margin-bottom: 18px; }
+.kf-group-title { font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--text-muted); margin: 0 0 8px; }
+.kf-group-title small { font-weight: 600; color: var(--text-faint); margin-left: 6px; }
+.kf-card > .stamp { font-size: 11px; }
+.kf-head { all: unset; cursor: pointer; display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.kf-head:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.kf-badges { display: flex; gap: 4px; flex: none; }
+.kf-detail { display: grid; gap: 8px; margin: 6px 0 4px; font-size: 13px; color: var(--text); }
+.kf-detail h5 { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--text-faint); margin: 0 0 2px; }
+.kf-detail p { margin: 0; white-space: pre-line; }
+.kf-detail ol, .kf-sources { margin: 0; padding-left: 18px; }
+.kf-sources a { color: var(--accent); word-break: break-word; }
+.kf-row { display: flex; flex-wrap: wrap; gap: 6px 24px; }
+.kf-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
+.kf-chip { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; padding: 2px 6px; border: 1px solid var(--edge); border-radius: 3px; background: var(--surface-2); }
+.kf-chip button { all: unset; cursor: pointer; padding: 0 2px; font-weight: 700; }
+.kf-picker { list-style: none; margin: 4px 0 0; padding: 0; border: 1px solid var(--edge); border-radius: 3px; max-height: 240px; overflow-y: auto; }
+.kf-picker button { all: unset; cursor: pointer; display: block; width: 100%; box-sizing: border-box; padding: 6px 8px; font-size: 13px; }
+.kf-picker button:hover, .kf-picker button:focus-visible { background: var(--surface-2); }
+.kf-snag-chip { color: var(--accent); }

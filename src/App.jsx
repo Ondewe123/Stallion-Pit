@@ -14,6 +14,7 @@ import Maintenance from './pages/Maintenance'
 import Templates from './pages/Templates'
 import WorkOrders from './pages/WorkOrders'
 import Snags from './pages/Snags'
+import KnownFaults from './pages/KnownFaults'
 import Dtc from './pages/Dtc'
 import Analysis from './pages/Analysis'
 import Documents from './pages/Documents'
@@ -59,6 +60,7 @@ function AppRoutes() {
         <Route path="work-orders" element={<WorkOrders />} />
         <Route path="snags" element={<Snags />} />
         <Route path="dtc" element={<Dtc />} />
+        <Route path="known-faults" element={<KnownFaults />} />
         <Route path="analysis" element={<Analysis />} />
         <Route path="documents" element={<Documents />} />
         <Route path="backup" element={<Backup />} />
