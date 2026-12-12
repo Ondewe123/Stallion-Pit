@@ -9,9 +9,28 @@ const CHAPTER_NAMES = {
     8: 'Driveshafts and final drive', 9: 'Braking system', 10: 'Suspension and steering', 11: 'Bodywork and fittings',
     12: 'Body electrical',
   },
+  // VW repair groups (ElsaWin), used for procedures imported from ElsaWin.
+  ElsaWin: {
+    '00': 'Technical data', '01': 'Self-diagnosis', '03': 'Maintenance', 10: 'Engine removal and installation',
+    13: 'Crankshaft and cylinder block', 15: 'Cylinder head and valve gear', 17: 'Lubrication', 19: 'Cooling',
+    20: 'Fuel supply', 21: 'Turbocharging', 23: 'Diesel injection', 24: 'Petrol injection', 26: 'Exhaust',
+    27: 'Starter and charging', 28: 'Ignition', 30: 'Clutch', 32: 'Torque converter', 34: 'Gearbox controls',
+    35: 'Gearbox gears and shafts', 37: 'Automatic gearbox controls and housing', 38: 'Automatic gearbox internals',
+    39: 'Final drive and differential', 40: 'Front suspension and drive shafts', 42: 'Rear suspension',
+    44: 'Wheels, tyres and alignment', 45: 'ABS', 46: 'Brakes (mechanical)', 47: 'Brakes (hydraulic)',
+    48: 'Steering', 50: 'Body front', 51: 'Body centre', 53: 'Body rear', 55: 'Bonnet and lids', 57: 'Front doors',
+    58: 'Rear doors', 60: 'Sunroof', 63: 'Bumpers', 64: 'Glass', 66: 'Exterior trim', 68: 'Interior trim',
+    69: 'Passenger protection', 70: 'Interior trim', 72: 'Seats', 74: 'Seat covers', 80: 'Heating', 87: 'Air conditioning',
+    90: 'Instruments', 91: 'Radio and communication', 92: 'Wipers and washers', 94: 'Lights and indicators',
+    96: 'Electrical controls', 97: 'Wiring',
+  },
 }
 
 export const OWN_KEY = 'own'
+
+function isElsaWin(p) {
+  return (p.sources || []).some(s => /^ELSA/i.test(s?.ref || ''))
+}
 
 function isHaynes(p) {
   return (p.sources || []).some(s => s?.kind === 'haynes' || /^HAYNES/i.test(s?.ref || ''))
@@ -25,7 +44,10 @@ export function chapterOf(p) {
   let m = title.match(/^MR\s?307\s+(\d+[A-Z]?)\.(\d+)\s+(.*)$/i)
   if (m) return { manual: 'MR 307', chapter: m[1].toUpperCase(), section: `${m[1]}.${m[2]}`, rest: m[3] }
   m = title.match(/^(\d+[A-Z]?)\.(\d+)\s+(.*)$/)
-  if (m) return { manual: isHaynes(p) ? 'Haynes' : 'Manual', chapter: m[1].toUpperCase(), section: `${m[1]}.${m[2]}`, rest: m[3] }
+  if (m) {
+    const manual = isElsaWin(p) ? 'ElsaWin' : isHaynes(p) ? 'Haynes' : 'Manual'
+    return { manual, chapter: m[1].toUpperCase(), section: `${m[1]}.${m[2]}`, rest: m[3] }
+  }
   return { manual: null, chapter: null, section: null, rest: title }
 }
 
@@ -43,7 +65,8 @@ function compareSection(a, b) {
 }
 
 export function chapterLabel(manual, chapter) {
-  const name = CHAPTER_NAMES[manual]?.[chapter]
+  const names = CHAPTER_NAMES[manual]
+  const name = names?.[chapter] ?? names?.[Number(chapter)]
   return name ? `${chapter} ${name}` : `Chapter ${chapter}`
 }
 
