@@ -7,6 +7,7 @@ import { isCurrentVehicleRequest, scopeVehicleLoad } from '../lib/ipc/vehicleSco
 import { fetchAllRows } from '../lib/supabase/fetchAllRows'
 import { localToday } from '../lib/dates'
 import { partInput, toJobPartRow, toWantedPartRow } from '../lib/calc/addPart'
+import { branchLabel, buildDiagramTree, diagramTitle, pathToDiagram } from '../lib/ipc/tree'
 
 const copyText = async (text) => {
   try { await navigator.clipboard.writeText(text) } catch { /* non-fatal */ }
@@ -81,7 +82,7 @@ export default function Ipc() {
   const [query, setQuery] = useState('')
   const [group, setGroup] = useState('')
   const [branch, setBranch] = useState('')
-  const [hideEmptyDiagrams, setHideEmptyDiagrams] = useState(true)
+  const [hideEmptyDiagrams, setHideEmptyDiagrams] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
   const [errorVehicleId, setErrorVehicleId] = useState('')
@@ -94,6 +95,8 @@ export default function Ipc() {
   const [openJobs, setOpenJobs] = useState([])
   const [buyTargets, setBuyTargets] = useState({})   // part id -> 'wanted' | work order id
   const [addingPartId, setAddingPartId] = useState('')
+  const [openNodes, setOpenNodes] = useState({})   // branch or group key -> open?
+  const detailRef = useRef(null)
 
   useEffect(() => {
     let cancelled = false
@@ -294,7 +297,16 @@ export default function Ipc() {
   const visibleDiagrams = useMemo(() => filterVisibleDiagrams(diagramsForActiveVehicle, {
     group, branch, hideEmptyDiagrams,
   }), [diagramsForActiveVehicle, group, branch, hideEmptyDiagrams])
-  const sublevelOptions = useMemo(() => diagramSublevelOptions(visibleDiagrams), [visibleDiagrams])
+  const diagramTree = useMemo(() => buildDiagramTree(visibleDiagrams), [visibleDiagrams])
+  const selectedPath = useMemo(() => pathToDiagram(diagramTree, selectedDiagramId), [diagramTree, selectedDiagramId])
+  const isOpen = (key, fallback) => (key in openNodes ? openNodes[key] : fallback)
+  const toggleNode = (key, current) => setOpenNodes(prev => ({ ...prev, [key]: !current }))
+  const pickDiagram = (id) => {
+    setSelectedDiagramId(id)
+    if (window.matchMedia?.('(max-width: 900px)').matches) {
+      requestAnimationFrame(() => detailRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
+    }
+  }
   const selectedDiagram = visibleDiagrams.find(d => d.id === selectedDiagramId) || null
   const partFilterState = useMemo(() => buildPartFilterState({
     query, selectedDiagramId, group, branch,
@@ -304,7 +316,8 @@ export default function Ipc() {
   useEffect(() => {
     if (!catalogForActiveVehicle || !visibleDiagrams.length) return
     if (visibleDiagrams.some(d => d.id === selectedDiagramId)) return
-    setSelectedDiagramId(visibleDiagrams[0].id)
+    // Start on a diagram that has parts, not an empty index page.
+    setSelectedDiagramId((visibleDiagrams.find(d => Number(d.part_count || 0) > 0) || visibleDiagrams[0]).id)
   }, [catalogForActiveVehicle, selectedDiagramId, visibleDiagrams])
 
   if (!activeVehicle) return (
@@ -334,6 +347,7 @@ export default function Ipc() {
       ) : (
         <>
           <div className="card" style={{ marginBottom: 16 }}>
+            <div className="ipc-filter-grid">
             <div className="form-row-2">
               <div className="form-group">
                 <label>Search parts</label>
@@ -352,7 +366,7 @@ export default function Ipc() {
                 <label>Branch</label>
                 <select value={branch} onChange={e => { setBranch(e.target.value); setSelectedDiagramId('') }}>
                   <option value="">All branches</option>
-                  {branches.map(b => <option key={b} value={b}>{b}</option>)}
+                  {branches.map(b => <option key={b} value={b}>{branchLabel(b)}</option>)}
                 </select>
               </div>
               <div className="form-group">
@@ -360,17 +374,6 @@ export default function Ipc() {
                 <input value={`${catalogForActiveVehicle.source_name} - ${catalogForActiveVehicle.model_code || ''} ${catalogForActiveVehicle.engine_code || ''} ${catalogForActiveVehicle.gearbox_code || ''}`.trim()} readOnly />
               </div>
             </div>
-            <div className="form-group">
-              <label>Sub-level / diagram</label>
-              <select
-                value={selectedDiagramId}
-                onChange={e => setSelectedDiagramId(e.target.value)}
-                disabled={!sublevelOptions.length}
-              >
-                {sublevelOptions.map(option => (
-                  <option key={option.value} value={option.value}>{option.label} ({option.count})</option>
-                ))}
-              </select>
             </div>
             <label className="ipc-checkbox">
               <input
@@ -383,22 +386,52 @@ export default function Ipc() {
           </div>
 
           <div className="ipc-layout">
-            <div className="table-wrapper">
-              <table className="data-table">
-                <thead><tr><th>Diagram</th><th>Parts</th></tr></thead>
-                <tbody>{visibleDiagrams.map(d => (
-                  <tr key={d.id} onClick={() => setSelectedDiagramId(d.id)} style={{ cursor: 'pointer' }}>
-                    <td className={selectedDiagramId === d.id ? 'primary' : ''}>
-                      {d.catalog_group}/{d.subgroup}
-                      <div style={{ fontSize: 11, color: 'var(--text-faint)' }}>{d.diagram_title}</div>
-                    </td>
-                    <td className="mono">{d.part_count}</td>
-                  </tr>
-                ))}</tbody>
-              </table>
-            </div>
+            <nav className="ipc-tree" aria-label="Diagrams">
+              {diagramTree.length === 0 && <div className="ipc-tree-empty">No diagrams match.</div>}
+              {diagramTree.map(b => {
+                const bOpen = isOpen(b.key, true)
+                return (
+                  <div key={b.key} className="ipc-tree-branch">
+                    <button type="button" className="ipc-tree-row ipc-tree-branch-row" aria-expanded={bOpen} onClick={() => toggleNode(b.key, bOpen)}>
+                      <span className="ipc-tree-caret" aria-hidden="true">{bOpen ? '▾' : '▸'}</span>
+                      <span className="ipc-tree-name">{b.label}</span>
+                      <span className="ipc-tree-meta" title={`${b.diagramCount} diagrams`}>{b.partCount.toLocaleString()} parts</span>
+                    </button>
+                    {bOpen && b.groups.map(g => {
+                      const gOpen = isOpen(g.key, selectedPath?.groupKey === g.key)
+                      return (
+                        <div key={g.key} className="ipc-tree-group">
+                          <button type="button" className={`ipc-tree-row ipc-tree-group-row${selectedPath?.groupKey === g.key ? ' has-selected' : ''}`} aria-expanded={gOpen} onClick={() => toggleNode(g.key, gOpen)}>
+                            <span className="ipc-tree-caret" aria-hidden="true">{gOpen ? '▾' : '▸'}</span>
+                            <span className="ipc-tree-code mono">{g.code}</span>
+                            <span className="ipc-tree-name">{g.name || `Group ${g.code}`}</span>
+                            <span className={`ipc-tree-count mono${g.partCount ? '' : ' is-empty'}`}>{g.partCount || 'no parts'}</span>
+                          </button>
+                          {gOpen && g.diagrams.map(d => {
+                            const count = Number(d.part_count || 0)
+                            return (
+                              <button
+                                type="button"
+                                key={d.id}
+                                className={`ipc-tree-row ipc-tree-diagram-row${selectedDiagramId === d.id ? ' is-selected' : ''}`}
+                                aria-current={selectedDiagramId === d.id ? 'true' : undefined}
+                                onClick={() => pickDiagram(d.id)}
+                              >
+                                <span className="ipc-tree-code mono">{d.subgroup}</span>
+                                <span className="ipc-tree-name">{diagramTitle(d.diagram_title)}</span>
+                                <span className={`ipc-tree-count mono${count ? '' : ' is-empty'}`}>{count || '–'}</span>
+                              </button>
+                            )
+                          })}
+                        </div>
+                      )
+                    })}
+                  </div>
+                )
+              })}
+            </nav>
 
-            <div className="ipc-detail-pane">
+            <div className="ipc-detail-pane" ref={detailRef}>
               {selectedDiagram && (
                 <div className="card ipc-diagram-card">
                   <div className="card-label">{selectedDiagram.catalog_group}/{selectedDiagram.subgroup}</div>
