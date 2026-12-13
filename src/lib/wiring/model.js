@@ -1,0 +1,294 @@
+// Wiring map: pure helpers for the joined ElsaWin current-flow diagrams.
+// The diagram data itself is VW copyright and lives only in the private `manual-pages`
+// bucket; nothing here knows any circuit, it only reads the built JSON:
+//   { w, h, markup, tokens:[{t,x,y,k,p}], tracks:{n:x}, refs:[{x,y,to,from,mate,net}],
+//     legend:[{title, items:[{code,desc,loc}]}], nets:[{r:[[x,y,w,h,thick]], ends, labels, splices}], diffs }
+
+export const COLOURS = {
+  ws: 'white', sw: 'black', ro: 'red', rt: 'red', br: 'brown', gn: 'green', bl: 'blue',
+  gr: 'grey', li: 'purple', vi: 'purple', ge: 'yellow', or: 'orange', rs: 'pink',
+}
+
+const COLOUR_RE = /^([a-z]{2})(?:\/([a-z]{2}))?$/
+
+/** 'br/gr' -> 'brown with grey stripe'; 'sw' -> 'black'. null if not a VW colour code. */
+export function decodeColour(code) {
+  const m = COLOUR_RE.exec(String(code || '').trim())
+  if (!m || !COLOURS[m[1]] || (m[2] && !COLOURS[m[2]])) return null
+  return m[2] ? `${COLOURS[m[1]]} with ${COLOURS[m[2]]} stripe` : COLOURS[m[1]]
+}
+
+/** '0,35' -> '0.35 mm²' */
+export function decodeSize(code) {
+  const m = /^(\d+),(\d+)$/.exec(String(code || '').trim())
+  return m ? `${m[1]}.${m[2]} mm²` : null
+}
+
+/** 'T11c/7' -> { connector: 'T11c', pin: '7' } */
+export function splitPin(code) {
+  const m = /^(T\d+[a-z]*)\/(\d+[a-z]?)$/.exec(String(code || '').trim())
+  return m ? { connector: m[1], pin: m[2] } : null
+}
+
+const norm = s => String(s || '').toUpperCase().replace(/\s+/g, '')
+
+/** Nearest track number printed along the bottom of the sheets. */
+export function trackAt(d, x) {
+  let best = null, bd = Infinity
+  for (const [n, tx] of Object.entries(d?.tracks || {})) {
+    const dd = Math.abs(tx - x)
+    if (dd < bd) { bd = dd; best = Number(n) }
+  }
+  return best
+}
+
+/** Search codes and pins: 'T11c' finds every T11c/n, 'J687' the control unit and its labels, '0,35' sizes. */
+// Everyday names mapped to the words VW uses in its legends.
+const NAME_SYNONYMS = [
+  [/\bthrottle body\b/g, 'throttle valve'],
+  [/\bmaf\b|\bmass air ?flow\b/g, 'air mass'],
+  [/\bo2 sensor\b|\boxygen sensor\b/g, 'lambda probe'],
+  [/\bcoolant temp(erature)? sensor\b/g, 'coolant temperature sender'],
+  [/\bpedal\b/g, 'accelerator'],
+  [/\becu\b|\becm\b/g, 'control unit'],
+  [/\bplug\b/g, 'connector'],
+  [/\bsensor\b/g, 'sen'],
+]
+
+function nameWords(query) {
+  let q = String(query || '').toLowerCase().trim()
+  for (const [re, to] of NAME_SYNONYMS) q = q.replace(re, to)
+  return q.split(/[^a-z0-9]+/).filter(w => w.length >= 2)
+}
+
+/** Legend items whose description holds every word of the query (word starts). */
+export function searchNames(d, query) {
+  const words = nameWords(query)
+  if (!d?.legend || !words.length || !/[a-z]{3}/i.test(query)) return []
+  const out = new Map()
+  d.legend.forEach((pg, page) => pg.items.forEach(it => {
+    const desc = ' ' + it.desc.toLowerCase().replace(/[^a-z0-9]+/g, ' ')
+    if (words.every(w => desc.includes(' ' + w)) && !out.has(it.code)) out.set(it.code, { code: it.code, desc: it.desc, page })
+  }))
+  return [...out.values()]
+}
+
+/** Name matches on the other diagrams, from index.json (names: [[code, desc]]). */
+export function searchOtherDiagrams(index, query, currentNo) {
+  const words = nameWords(query)
+  if (!index?.diagrams || !words.length) return []
+  const q = norm(query)
+  const out = []
+  for (const dg of index.diagrams) {
+    if (dg.no === currentNo || !dg.names) continue
+    const found = dg.names.filter(([code, desc]) => {
+      if (norm(code) === q) return true
+      if (!/[a-z]{3}/i.test(query)) return false
+      const t = ' ' + desc.toLowerCase().replace(/[^a-z0-9]+/g, ' ')
+      return words.every(w => t.includes(' ' + w))
+    })
+    if (found.length) out.push({ no: dg.no, label: dg.label, found: found.slice(0, 6), more: Math.max(0, found.length - 6) })
+  }
+  return out
+}
+
+export function searchTokens(d, query, limit = 200) {
+  const q = norm(query)
+  if (!q || !d) return []
+  const rank = { part: 0, pin: 1, label: 2, colour: 3, size: 4 }
+  const hits = []
+  d.tokens.forEach((t, i) => {
+    const s = norm(t.t)
+    let score = null
+    if (s === q) score = 0
+    else if (t.k === 'pin' && s.startsWith(q.endsWith('/') ? q : q + '/')) score = 1
+    else if (q.length >= 2 && s.startsWith(q)) score = 2
+    else if (q.length >= 3 && s.includes(q)) score = 3
+    if (score === null) return
+    hits.push({ i, t: t.t, k: t.k, x: t.x, y: t.y, page: t.p, track: trackAt(d, t.x), score })
+  })
+  // Search by name: "throttle", "ignition coil", "brake light switch".
+  const names = searchNames(d, query)
+  if (names.length) {
+    const byCode = new Map(names.map(n => [n.code, n]))
+    const seen = new Set(hits.map(h => h.i))
+    d.tokens.forEach((t, i) => {
+      const n = byCode.get(t.t)
+      if (!n || seen.has(i)) return
+      hits.push({ i, t: t.t, k: t.k, x: t.x, y: t.y, page: t.p, track: trackAt(d, t.x), score: 4, name: n.desc })
+    })
+  }
+  hits.sort((a, b) => a.score - b.score || (rank[a.k] ?? 9) - (rank[b.k] ?? 9) || a.x - b.x || a.y - b.y)
+  return hits.slice(0, limit)
+}
+
+/** Legend line for a code, preferring the sheet the tap was on. */
+export function legendFor(d, code, page) {
+  if (!d?.legend) return null
+  const pages = page != null && d.legend[page] ? [d.legend[page], ...d.legend] : d.legend
+  for (const p of pages) {
+    const it = p.items.find(x => x.code === code)
+    if (it) return it
+  }
+  return null
+}
+
+function distToRect(x, y, r) {
+  const cx = Math.min(Math.max(x, r[0]), r[0] + r[2])
+  const cy = Math.min(Math.max(y, r[1]), r[1] + r[3])
+  return Math.hypot(cx - x, cy - y)
+}
+
+/** Net whose drawn wire passes within tol of (x,y), or -1. */
+export function netAt(d, x, y, tol = 3) {
+  let best = -1, bd = tol
+  d?.nets?.forEach((n, i) => {
+    for (const r of n.r) {
+      const dd = distToRect(x, y, r)
+      if (dd <= bd) { bd = dd; best = i }
+    }
+  })
+  return best
+}
+
+/** Net that a printed pin / colour label belongs to (the wire it is written beside). */
+export function netForToken(d, tok) {
+  if (!tok || !d) return -1
+  if (tok.k === 'pin' || tok.k === 'colour' || tok.k === 'size') {
+    // labels sit just left of / beside the wire they describe
+    let best = -1, bd = 12
+    d.nets.forEach((n, i) => {
+      if (!n.labels?.includes(tok.t)) return
+      for (const r of n.r) {
+        const dd = distToRect(tok.x, tok.y, r)
+        if (dd < bd) { bd = dd; best = i }
+      }
+    })
+    if (best >= 0) return best
+  }
+  return -1
+}
+
+/**
+ * What did a tap at (x,y) hit? Order: boxed track reference, printed text, wire.
+ * tol is in diagram units (callers convert a finger-sized radius by the zoom).
+ */
+export function hitTest(d, x, y, tol = 6) {
+  if (!d) return null
+  let ref = null, rd = tol
+  d.refs?.forEach((r, i) => {
+    const dd = Math.hypot(r.x - x, r.y - 2 - y)
+    if (dd < rd) { rd = dd; ref = i }
+  })
+  if (ref !== null) return { type: 'ref', ref }
+  let tok = null, td = tol
+  d.tokens.forEach((t, i) => {
+    if (t.k === 'label' && /^\d+$/.test(t.t)) return  // bare numbers: pin numbers on parts, not worth a panel
+    const cx = t.x + (t.big ? 4 : 3) * Math.min(t.t.length, 6) / 2
+    const dd = Math.hypot(cx - x, t.y - 2 - y)
+    if (dd < td) { td = dd; tok = i }
+  })
+  const net = netAt(d, x, y, tol / 2)
+  if (tok !== null && (net < 0 || td < tol * 0.7)) return { type: 'token', token: tok }
+  if (net >= 0) return { type: 'net', net }
+  if (tok !== null) return { type: 'token', token: tok }
+  return null
+}
+
+/** Every net reached from `start` through boxed "continues at track N" references (both directions). */
+export function linkedNets(d, start) {
+  if (start < 0 || !d) return []
+  const seen = new Set([start]), queue = [start]
+  while (queue.length) {
+    const n = queue.shift()
+    for (const r of d.refs || []) {
+      if (r.net !== n || r.mate == null) continue
+      const m = d.refs[r.mate]?.net
+      if (m != null && m >= 0 && !seen.has(m)) { seen.add(m); queue.push(m) }
+    }
+  }
+  return [...seen]
+}
+
+/** Human summary of a wire: colours, sizes, pins it passes through, what is at its ends, splices, jumps. */
+export function netInfo(d, ni) {
+  const n = d?.nets?.[ni]
+  if (!n) return null
+  const labels = n.labels || []
+  const colours = labels.filter(l => decodeColour(l))
+  const sizes = labels.filter(l => decodeSize(l))
+  const pins = labels.filter(l => splitPin(l))
+  const ends = [...new Set((n.ends || []).map(e => e.at).filter(Boolean))]
+  const jumps = (d.refs || []).filter(r => r.net === ni).map(r => ({ from: r.from, to: r.to, mate: r.mate }))
+  const xs = n.r.map(r => r[0])
+  return {
+    colours, sizes, pins, ends, splices: n.splices || [], jumps,
+    tracks: [trackAt(d, Math.min(...xs)), trackAt(d, Math.max(...xs))],
+  }
+}
+
+/** Bounding box of a set of nets (for zooming to a whole wire). */
+export function netsBox(d, nets) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
+  for (const ni of nets) for (const r of d.nets[ni]?.r || []) {
+    x0 = Math.min(x0, r[0]); y0 = Math.min(y0, r[1]); x1 = Math.max(x1, r[0] + r[2]); y1 = Math.max(y1, r[1] + r[3])
+  }
+  return Number.isFinite(x0) ? { x0, y0, x1, y1 } : null
+}
+
+// ------------------------------------------------------------------ view (pan / zoom)
+// view = { s, tx, ty }: screen = diagram * s + t
+
+export const MIN_ZOOM_FACTOR = 0.9   // relative to fit-height
+export const MAX_SCALE = 14
+
+export function fitHeight(d, vw, vh) {
+  const s = vh / d.h
+  return { s, tx: 0, ty: (vh - d.h * s) / 2 }
+}
+
+export function clampView(view, d, vw, vh) {
+  const minS = Math.min(vw / d.w, vh / d.h) * MIN_ZOOM_FACTOR
+  const s = Math.min(Math.max(view.s, minS), MAX_SCALE)
+  const w = d.w * s, h = d.h * s
+  const slack = 40
+  const tx = w + 2 * slack <= vw ? (vw - w) / 2 : Math.min(slack, Math.max(vw - w - slack, view.tx))
+  const ty = h + 2 * slack <= vh ? (vh - h) / 2 : Math.min(slack, Math.max(vh - h - slack, view.ty))
+  return { s, tx, ty }
+}
+
+/** Zoom by factor keeping screen point (cx,cy) fixed. */
+export function zoomAt(view, factor, cx, cy) {
+  const s = view.s * factor
+  return { s, tx: cx - (cx - view.tx) * factor, ty: cy - (cy - view.ty) * factor }
+}
+
+/** View that centres diagram point (x,y) at scale s. */
+export function centreOn(x, y, vw, vh, s) {
+  return { s, tx: vw / 2 - x * s, ty: vh / 2 - y * s }
+}
+
+export function toDiagram(view, sx, sy) {
+  return { x: (sx - view.tx) / view.s, y: (sy - view.ty) / view.s }
+}
+
+// ------------------------------------------------------------------ fitting locations
+/** Where is this part? Entries from ElsaWin's Fitting Locations pages (801-806). */
+export function locationsFor(code, locs) {
+  if (!code || !locs?.codes) return []
+  const keys = [code, code.replace(/^(\d+)$/, '$1')]
+  const refs = keys.flatMap(k => locs.codes[k] || [])
+  const out = []
+  for (const [no, sub, idx] of refs) {
+    const page = locs.pages.find(p => p.no === no)
+    const s = page?.subs.find(x => x.sub === sub)
+    const item = s?.items[idx]
+    if (!item) continue
+    out.push({
+      page: no, pageTitle: page.title, sub, item,
+      overview: s.imgs,
+      details: item.goto.map(g => page.subs.find(x => x.sub === g)).filter(Boolean),
+    })
+  }
+  return out
+}

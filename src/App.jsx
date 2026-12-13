@@ -24,6 +24,7 @@ import Ipc from './pages/Ipc'
 import RoutePlanner from './pages/RoutePlanner'
 import Procedures from './pages/Procedures'
 import ProcedureRun from './pages/ProcedureRun'
+import Wiring from './pages/Wiring'
 
 function PrivateRoute({ children }) {
   const { user, loading } = useAuth()
@@ -68,6 +69,7 @@ function AppRoutes() {
         <Route path="routes" element={<RoutePlanner />} />
         <Route path="procedures" element={<Procedures />} />
         <Route path="procedures/run/:runId" element={<ProcedureRun />} />
+        <Route path="wiring" element={<Wiring />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

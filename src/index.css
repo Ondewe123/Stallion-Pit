@@ -1651,3 +1651,77 @@ a.row-btn { text-decoration: none; display: inline-flex; align-items: center; }
 .dtc-meaning-label { font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--text-faint); margin-top: 3px; }
 .dtc-meaning-variant { font-weight: 600; color: var(--text); }
 .dtc-meaning-src { font-size: 10px; color: var(--text-faint); }
+
+/* ---- Wiring map (joined VW current flow diagrams) ---- */
+.wr-page { max-width: none; height: 100%; box-sizing: border-box; display: flex; flex-direction: column; padding: 14px 20px 12px; gap: 8px; }
+.wr-header { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin-bottom: 0; padding-bottom: 10px; }
+.wr-header h2 { font-size: 26px; }
+.wr-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.wr-toolbar select { flex: 0 1 430px; min-width: 0; min-height: 36px; }
+.wr-search { display: flex; align-items: center; gap: 6px; flex: 1 1 280px; min-width: 0; }
+.wr-search input { flex: 1; min-width: 0; min-height: 36px; }
+.wr-count { font-family: var(--font-mono); font-size: 12px; color: var(--text-muted); white-space: nowrap; }
+.wr-zoom { display: flex; gap: 4px; }
+.wr-zoom .btn-secondary, .wr-search .btn-secondary { min-height: 36px; min-width: 40px; padding: 4px 10px; }
+.wr-banners { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-size: 13px; color: var(--text-muted); }
+.wr-diff summary { cursor: pointer; font-weight: 600; }
+.wr-diff[open] summary { margin-right: 4px; }
+.wr-diff { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 4px 8px; border: 1px solid var(--warning-border); background: var(--warning-soft); border-radius: 4px; color: var(--text); }
+.wr-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 10px; }
+.wr-stage { position: relative; min-height: 0; border: 1px solid var(--border-strong); border-radius: 4px; overflow: hidden; background: #f4f4f1; }
+.wr-canvas { display: block; width: 100%; height: 100%; touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; }
+.wr-canvas:active { cursor: grabbing; }
+.wr-loading { padding: 16px; color: #555; font-size: 13px; }
+.wr-lit { fill: #ff5a00; opacity: .78; }
+.wr-hit { fill: none; stroke: #0a7cff; }
+.wr-hit-on { stroke: #ff5a00; fill: rgba(255, 90, 0, .12); }
+.wr-sel { fill: rgba(10, 124, 255, .14); stroke: #0a7cff; }
+.wr-panel { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
+.wr-detail, .wr-results { border: 1px solid var(--border); background: var(--surface); border-radius: 4px; padding: 10px 12px; display: grid; gap: 6px; }
+.wr-detail p { margin: 0; line-height: 1.4; }
+.wr-detail-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--text-muted); }
+.wr-detail-head .btn-back { margin: 0; text-transform: none; letter-spacing: 0; }
+.wr-code { font-family: var(--font-mono); font-size: 16px; color: var(--accent); text-transform: none; letter-spacing: 0; }
+.wr-muted { color: var(--text-faint); font-weight: 400; text-transform: none; letter-spacing: 0; font-size: 12px; }
+.wr-row { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 8px; align-items: baseline; }
+.wr-k { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--text-faint); }
+.wr-colour b { font-family: var(--font-mono); font-weight: 500; }
+.wr-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.wr-chip { font-family: var(--font-mono); font-size: 12px; padding: 2px 7px; min-height: 26px; border: 1px solid var(--edge); border-radius: 3px; background: var(--surface-2); color: var(--text); cursor: pointer; }
+.wr-chip:hover { border-color: var(--accent-dim); color: var(--accent); }
+.wr-note { font-size: 12px; color: var(--text-faint); }
+.wr-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.wr-actions .btn-secondary { min-height: 34px; padding: 4px 10px; font-size: 13px; }
+.wr-results ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.wr-result { all: unset; box-sizing: border-box; width: 100%; display: flex; justify-content: space-between; gap: 8px; padding: 5px 6px; border-radius: 3px; cursor: pointer; font-family: var(--font-mono); font-size: 13px; }
+.wr-result { flex-wrap: wrap; row-gap: 0; }
+.wr-result b { min-width: 0; overflow-wrap: anywhere; }
+.wr-name { font-family: var(--font-sans, inherit); font-weight: 400; color: var(--text-muted); }
+.wr-result:hover, .wr-result.on { background: var(--accent-soft); }
+.wr-result:focus-visible { outline: 2px solid var(--accent); }
+.wr-loc { display: grid; gap: 6px; }
+.wr-loc + .wr-loc { border-top: 1px solid var(--border); padding-top: 8px; }
+.wr-loc-title { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--text-faint); }
+.wr-loc figure { margin: 0; }
+.wr-loc figcaption { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+.wr-loc-img { display: block; width: 100%; height: auto; background: #fff; border: 1px solid var(--border); border-radius: 3px; }
+.wr-loc-list { margin: 0; padding-left: 16px; display: grid; gap: 2px; }
+.wr-elsewhere { display: grid; gap: 6px; border-top: 1px solid var(--border); padding-top: 8px; }
+.wr-elsewhere p { margin: 2px 0 0; overflow-wrap: anywhere; }
+.wr-elsewhere .wr-chip { white-space: normal; text-align: left; max-width: 100%; }
+.wr-panel { min-width: 0; overflow-x: hidden; }
+.wr-help p { color: var(--text-muted); }
+@media (max-width: 900px) {
+  .wr-page { padding: 8px 8px 6px; gap: 6px; }
+  .wr-header { padding-bottom: 6px; }
+  .wr-header h2 { font-size: 22px; }
+  .wr-header .page-sub { display: none; }
+  .wr-body { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) auto; }
+  .wr-panel { max-height: 34vh; }
+  .wr-panel:empty, .wr-help { display: none; }
+  .wr-body { gap: 6px; }
+  .wr-banners { font-size: 12px; }
+  .wr-diff { padding: 2px 6px; }
+  .wr-toolbar select { flex: 1 1 100%; }
+  .wr-zoom .btn-secondary:not(:last-child) { display: none; }
+}

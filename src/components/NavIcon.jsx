@@ -14,6 +14,7 @@ const P = {
   snags: <><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" /><path d="M12 9v4M12 17h.01" /></>,
   faults: <><path d="M5 21V4" /><path d="M5 4h11l-2 4 2 4H5" /></>,
   dtc: <><path d="M3 12h4l2-5 4 10 2-5h6" /></>,
+  wiring: <><circle cx="5" cy="5" r="2" /><circle cx="19" cy="19" r="2" /><path d="M7 5h6a2 2 0 0 1 2 2v10a2 2 0 0 0 2 2" /><path d="M5 7v6a2 2 0 0 0 2 2h4" /></>,
   documents: <><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9Z" /><path d="M14 3v6h6M8 13h8M8 17h5" /></>,
   analysis: <><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" /></>,
   routes: <><circle cx="6" cy="19" r="2" /><circle cx="18" cy="5" r="2" /><path d="M8 19h7a3.5 3.5 0 0 0 0-7H9a3.5 3.5 0 0 1 0-7h7" /></>,
