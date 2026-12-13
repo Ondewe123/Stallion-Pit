@@ -18,6 +18,9 @@ import { describeFocus, focusStepNumbers, missingRefs, parseProcedureViewKey, pr
 const procCache = new Map()
 
 const LIST_STATE_KEY = 'sp.procedureList'
+// Search results up to this many procedures open every chapter by themselves.
+const SEARCH_AUTO_OPEN_MAX = 25
+
 function readListState() {
   try { return JSON.parse(sessionStorage.getItem(LIST_STATE_KEY) || '{}') || {} } catch { return {} }
 }
@@ -390,7 +393,9 @@ export default function Procedures() {
     writeListState(next)
     return next
   })
-  const setQuery = q => updateList(() => ({ query: q }))
+  // While searching, chapters follow their own open/closed choices (searchOpen), reset whenever
+  // the search text changes, so browsing's open chapters are untouched when the search is cleared.
+  const setQuery = q => updateList(() => ({ query: q, searchOpen: {} }))
   const [pinVersion, setPinVersion] = useState(0)
   // eslint-disable-next-line react-hooks/exhaustive-deps -- pinVersion re-reads storage after a pin change
   const pins = useMemo(() => (vehicleId ? loadPins(vehicleId) : []), [vehicleId, pinVersion])
@@ -406,11 +411,17 @@ export default function Procedures() {
     savePins(vehicleId, next)
     setPinVersion(v => v + 1)
   }
-  const toggleChapter = key => updateList(cur => ({
-    open: cur.open.includes(key) ? cur.open.filter(k => k !== key) : [...cur.open, key],
-  }))
-  const allOpen = chapters.length > 0 && chapters.every(g => openKeys.has(g.key))
-  const setAll = open => updateList(() => ({ open: open ? chapters.map(g => g.key) : [] }))
+  // A small search result opens by itself; a big one starts closed so the chapter list fits on screen.
+  const searchAutoOpen = shown.length <= SEARCH_AUTO_OPEN_MAX || chapters.length === 1
+  const searchOpen = listState[vehicleId]?.searchOpen || {}
+  const isOpen = key => (searching ? (searchOpen[key] ?? searchAutoOpen) : openKeys.has(key))
+  const toggleChapter = key => updateList(cur => (searching
+    ? { searchOpen: { ...(cur.searchOpen || {}), [key]: !isOpen(key) } }
+    : { open: cur.open.includes(key) ? cur.open.filter(k => k !== key) : [...cur.open, key] }))
+  const allOpen = chapters.length > 0 && chapters.every(g => isOpen(g.key))
+  const setAll = open => updateList(() => (searching
+    ? { searchOpen: Object.fromEntries(chapters.map(g => [g.key, open])) }
+    : { open: open ? chapters.map(g => g.key) : [] }))
 
   const onFile = async e => {
     const fileInput = e.target
@@ -540,7 +551,7 @@ export default function Procedures() {
             <span className="proc-toolbar-count">
               {searching ? `${shown.length} of ${procedures.length} match` : `${procedures.length} procedures · ${chapters.length} groups`}
             </span>
-            {!searching && chapters.length > 1 && (
+            {chapters.length > 1 && (
               <button className="row-btn" onClick={() => setAll(!allOpen)}>{allOpen ? 'Collapse all' : 'Expand all'}</button>
             )}
           </div>
@@ -565,12 +576,12 @@ export default function Procedures() {
           )}
 
           {chapters.map(g => {
-            const open = searching || openKeys.has(g.key)
+            const open = isOpen(g.key)
             const started = g.items.filter(p => p.openRunCount > 0).length
             const toVerify = g.items.filter(p => p.verifyCount > 0).length
             return (
               <section key={g.key} className="proc-group">
-                <button className="proc-group-head" aria-expanded={open} onClick={() => toggleChapter(g.key)} disabled={searching}>
+                <button className="proc-group-head" aria-expanded={open} onClick={() => toggleChapter(g.key)}>
                   <span className={`proc-group-chev${open ? ' open' : ''}`} aria-hidden="true">›</span>
                   {g.manual && <span className="proc-group-manual">{g.manual}</span>}
                   <span className="proc-group-name">{g.label}</span>
