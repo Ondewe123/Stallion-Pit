@@ -9,6 +9,34 @@ import { useSubView } from '../lib/useSubView'
 
 const today = localToday
 const RENEWAL_BADGE = { overdue: 'badge-red', soon: 'badge-amber', ok: 'badge-green' }
+const SCANNER_BADGE = { works: 'badge-green', maybe: 'badge-amber', no: 'badge-red' }
+
+function ScannerSection({ scanner }) {
+  if (!scanner || typeof scanner !== 'object') return null
+  const rows = Array.isArray(scanner.rows) ? scanner.rows.filter(r => r && r.text) : []
+  if (!scanner.tool && !rows.length) return null
+  return (
+    <section className="vehicle-scanner" aria-label="Scanner">
+      <div className="vehicle-scanner-head">
+        <span className="vehicle-scanner-title">Scanner: {scanner.tool}</span>
+        {scanner.verdict_label && (
+          <span className={`badge ${SCANNER_BADGE[scanner.verdict] || ''}`}>{scanner.verdict_label}</span>
+        )}
+      </div>
+      {rows.map((r, i) => (
+        <div key={i} className="vehicle-scanner-row">
+          <div className="spec-label">{r.label}</div>
+          <div className="vehicle-scanner-text">{r.text}</div>
+        </div>
+      ))}
+      {(scanner.source || scanner.checked) && (
+        <div className="vehicle-scanner-source">
+          {[scanner.source, scanner.checked && `checked ${scanner.checked}`].filter(Boolean).join(' · ')}
+        </div>
+      )}
+    </section>
+  )
+}
 
 const EMPTY_FORM = {
   name: '', make: '', model: '', sub_model: '', year: '',
@@ -294,7 +322,8 @@ function VehicleDetail({ vehicle, onEdit, onBack }) {
     { label: 'Running Cost',   value: vehicle.running_cost_km != null ? `KES ${Number(vehicle.running_cost_km).toFixed(1)}/km` : null },
     { label: 'Tyre Size',      value: vehicle.tyre_size },
     { label: 'Battery',        value: vehicle.battery_spec },
-    { label: 'OBD Notes',      value: vehicle.obd_notes },
+    // The Scanner section replaces the old free-text note when it is filled in.
+    { label: 'OBD Notes',      value: vehicle.scanner_capabilities ? null : vehicle.obd_notes },
     { label: 'Purchase Date',  value: vehicle.purchase_date },
     { label: 'Purchase Price', value: vehicle.purchase_price_kes ? `KES ${Number(vehicle.purchase_price_kes).toLocaleString()}` : null },
     { label: 'ODO at Purchase',value: vehicle.odometer_at_purchase ? `${Number(vehicle.odometer_at_purchase).toLocaleString()} km` : null },
@@ -318,6 +347,7 @@ function VehicleDetail({ vehicle, onEdit, onBack }) {
           </div>
         ))}
       </div>
+      <ScannerSection scanner={vehicle.scanner_capabilities} />
       {optionCodes.length > 0 && (
         <div className="vehicle-option-summary">
           <div className="spec-label" style={{ marginBottom: 8 }}>Installed Option Codes</div>
