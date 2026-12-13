@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  centreOn, clampView, decodeColour, decodeSize, fitHeight, hitTest, legendFor, linkedNets, locationsFor,
+  centreOn, clampView, componentNets, decodeColour, decodeSize, fitHeight, hitTest, legendFor, linkedNets, locationsFor,
   netAt, netForToken, netInfo, searchNames, searchOtherDiagrams, searchTokens, splitPin, toDiagram, trackAt, zoomAt,
 } from './model.js'
 
@@ -160,5 +160,20 @@ describe('search by name', () => {
     expect(searchOtherDiagrams(index, 'horn', '1').map(g => g.no)).toEqual(['2'])
     expect(searchOtherDiagrams(index, 'starter', '1').map(g => g.no)).toEqual(['2'])
     expect(searchOtherDiagrams(index, 'H1', '1')[0].found).toEqual([['H1', 'Horn or dual tone horn']])
+  })
+})
+
+describe('part wires', () => {
+  it('finds coloured wires that end next to a part label', () => {
+    const dd = {
+      tokens: [{ t: 'G9', x: 100, y: 50, k: 'part' }],
+      nets: [
+        { r: [[100, 60, 2, 40, 1]], labels: ['sw'], ends: [{ x: 101, y: 62, at: '1' }] },
+        { r: [[300, 60, 2, 40, 1]], labels: ['ro'], ends: [{ x: 301, y: 62, at: '2' }] },
+        { r: [[96, 60, 2, 40, 1]], labels: [], ends: [{ x: 97, y: 62, at: 'M' }] },
+        { r: [[90, 60, 2, 40, 1]], labels: ['gn'], ends: [{ x: 91, y: 62, at: 'T4/1' }] },
+      ],
+    }
+    expect(componentNets(dd, 0)).toEqual([0])
   })
 })
