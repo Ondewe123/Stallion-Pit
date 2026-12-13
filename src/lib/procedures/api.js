@@ -292,3 +292,23 @@ export const MANUAL_BUCKET = 'manual-pages'
 export function getStepImageUrl(path) {
   return supabase.storage.from(MANUAL_BUCKET).createSignedUrl(path, 3600)
 }
+
+// WIS's own names for its document types and chapters (Mercedes text, so kept in the private
+// bucket next to the manual pages, never in the repo): {user_id}/wis/names.json =
+// { types: { AR: { name } }, groups: { '42': 'title', '42.10': 'title' } }. Returns null when
+// the file isn't there; the list then falls back to short labels.
+let wisNamesCache = null
+export async function getWisNames() {
+  if (wisNamesCache) return wisNamesCache
+  try {
+    const { data: { session } } = await supabase.auth.getSession()
+    const uid = session?.user?.id
+    if (!uid) return null
+    const { data, error } = await supabase.storage.from(MANUAL_BUCKET).download(`${uid}/wis/names.json`)
+    if (error || !data) return null
+    wisNamesCache = JSON.parse(await data.text())
+    return wisNamesCache
+  } catch {
+    return null
+  }
+}
