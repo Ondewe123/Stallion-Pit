@@ -46,12 +46,21 @@ export default function Layout() {
   useScrollMemory(mainRef)
   const [collapsed, setCollapsed] = useState(false)
   const [moreOpen, setMoreOpen] = useState(false)
+  // Tablet (iPad): the side menu is hidden and slides over the page from the top-bar menu button.
+  const [drawerOpen, setDrawerOpen] = useState(false)
 
   const toggleTheme = () => setTheme(theme === 'dark' ? 'light' : 'dark')
 
   useEffect(() => {
     record({ kind: 'nav', route: location.pathname })
   }, [location.pathname])
+
+  useEffect(() => {
+    if (!drawerOpen) return
+    const onKey = e => { if (e.key === 'Escape') setDrawerOpen(false) }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [drawerOpen])
 
   // Procedure ticks saved on this device while offline are sent on app start and when back online.
   useEffect(() => {
@@ -68,9 +77,9 @@ export default function Layout() {
   }
 
   return (
-    <div className={`app-shell ${collapsed ? 'sidebar-collapsed' : ''}`}>
-      {/* Desktop sidebar */}
-      <aside className="sidebar">
+    <div className={`app-shell ${collapsed ? 'sidebar-collapsed' : ''} ${drawerOpen ? 'drawer-open' : ''}`}>
+      {/* Desktop sidebar; on tablets it is a drawer opened from the top bar */}
+      <aside className="sidebar" id="side-menu">
         <div className="sidebar-header">
           <div className="sidebar-logo">
             {!collapsed && <span className="logo-text">STALLION <span className="logo-accent">PIT</span></span>}
@@ -86,7 +95,7 @@ export default function Layout() {
 
         <nav className="sidebar-nav">
           {NAV_ITEMS.map(item => (
-            <NavLink key={item.path} to={item.path} end={item.path === '/'}
+            <NavLink key={item.path} to={item.path} end={item.path === '/'} onClick={() => setDrawerOpen(false)}
               className={({ isActive }) => `nav-item ${isActive ? 'nav-item-active' : ''}`}
               title={collapsed ? item.label : ''}>
               <span className="nav-icon"><NavIcon name={item.icon} /></span>
@@ -107,8 +116,15 @@ export default function Layout() {
         </div>
       </aside>
 
+      {/* Tablet: tap outside the open drawer to close it */}
+      {drawerOpen && <div className="drawer-scrim" onClick={() => setDrawerOpen(false)} />}
+
       {/* Mobile top bar */}
       <header className="mobile-topbar">
+        <button type="button" className="drawer-toggle" onClick={() => setDrawerOpen(o => !o)}
+          aria-label={drawerOpen ? 'Close menu' : 'Open menu'} aria-expanded={drawerOpen} aria-controls="side-menu">
+          <NavIcon name="more" size={22} />
+        </button>
         <span className="logo-text">STALLION <span className="logo-accent">PIT</span></span>
         <div className="mobile-topbar-right">
           <VehicleSelector />
