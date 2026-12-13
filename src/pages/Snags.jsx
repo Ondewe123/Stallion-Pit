@@ -1,4 +1,6 @@
 import { useState, useEffect, useCallback, useMemo } from 'react'
+import IpcDrawing from '../components/IpcDrawing'
+import { openDrawing } from '../lib/ipc/drawingUrl'
 import { useNavigate } from 'react-router-dom'
 import { useVehicle } from '../contexts/VehicleContext'
 import { supabase } from '../lib/supabase'
@@ -368,10 +370,10 @@ function SnagForm({
                     <button
                       type="button"
                       className="snag-ipc-preview"
-                      onClick={() => window.open(part.diagram_image_url, '_blank', 'noopener')}
+                      onClick={() => openDrawing(part.diagram_image_url)}
                       title="Open IPC diagram"
                     >
-                      <img src={part.diagram_image_url} alt={`${part.diagram_title || part.part_number} diagram`} loading="lazy" />
+                      <IpcDrawing src={part.diagram_image_url} alt={`${part.diagram_title || part.part_number} diagram`} loading="lazy" />
                     </button>
                   )}
                   <div className="snag-ipc-selected-main">
@@ -429,10 +431,10 @@ function SnagForm({
                               <button
                                 type="button"
                                 className="snag-ipc-thumb"
-                                onClick={() => window.open(part.diagram_image_url, '_blank', 'noopener')}
+                                onClick={() => openDrawing(part.diagram_image_url)}
                                 title="Open IPC diagram"
                               >
-                                <img src={part.diagram_image_url} alt={`${part.diagram_title || part.part_number} diagram`} loading="lazy" />
+                                <IpcDrawing src={part.diagram_image_url} alt={`${part.diagram_title || part.part_number} diagram`} loading="lazy" />
                               </button>
                             )}
                             <div>

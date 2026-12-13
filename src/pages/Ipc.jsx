@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
+import IpcDrawing from '../components/IpcDrawing'
 import { useLocation, useSearchParams } from 'react-router-dom'
 import { useVehicle } from '../contexts/VehicleContext'
 import { canGoBack, useBack } from '../lib/useSubView'
@@ -518,7 +519,7 @@ export default function Ipc() {
                   <h3 style={{ marginTop: 4 }}>{selectedDiagram.diagram_title}</h3>
                   {selectedDiagram.image_url && (
                     <div className="ipc-diagram-image">
-                      <img src={selectedDiagram.image_url} alt={selectedDiagram.diagram_title} />
+                      <IpcDrawing src={selectedDiagram.image_url} alt={selectedDiagram.diagram_title} />
                     </div>
                   )}
                   {selectedDiagram.source_url && (
