@@ -1767,3 +1767,57 @@ a.row-btn { text-decoration: none; display: inline-flex; align-items: center; }
 @media (max-width: 600px) {
   .vehicle-scanner-row { grid-template-columns: minmax(0, 1fr); gap: 2px; }
 }
+
+/* ---- Tablet (iPad, upright and sideways): side menu hidden, slides over from the top-bar menu button ----
+   Touch screens 700-1366 wide and at least 600 tall. Phones (any way up) and laptops keep their own layout. */
+.drawer-toggle, .drawer-scrim { display: none; }
+@media (pointer: coarse) and (min-width: 700px) and (max-width: 1366px) and (min-height: 600px) {
+  .app-shell { flex-direction: column; }
+  .mobile-bottomnav { display: none; }
+
+  .mobile-topbar {
+    display: flex; align-items: center; gap: 10px;
+    padding: 6px 12px; min-height: 52px; flex-shrink: 0;
+    background: var(--nav-bg); border-bottom: 1px solid var(--border);
+  }
+  [data-theme="light"] .mobile-topbar { background: #ffffff; }
+  .mobile-topbar > .logo-text { font-size: 18px; flex-shrink: 0; margin-right: auto; }
+  .mobile-topbar-right { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .mobile-topbar .vehicle-selector { padding: 0; border: none; }
+  .mobile-topbar .vehicle-selector-label { display: none; }
+  .mobile-topbar .vehicle-selector-tabs { gap: 4px; }
+  .mobile-topbar .vehicle-tab { flex: 0 0 auto; flex-direction: row; gap: 5px; padding: 5px 10px; }
+  .mobile-topbar .vehicle-tab-year { display: none; }
+  .mobile-signout { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 44px; border: none; padding: 2px; color: var(--text-muted); }
+
+  .drawer-toggle {
+    display: inline-flex; align-items: center; justify-content: center;
+    min-width: 44px; min-height: 44px; margin-left: -6px; flex-shrink: 0;
+    background: none; border: none; border-radius: 8px; color: var(--text-strong); cursor: pointer;
+  }
+  .drawer-open .drawer-toggle { color: var(--accent); }
+
+  .main-content { flex: 1; min-height: 0; }
+  .page { padding: 20px 20px 32px; }
+
+  /* The desktop sidebar becomes an overlay drawer, always shown full width (no icon-only rail) */
+  .sidebar, .sidebar-collapsed .sidebar {
+    display: flex; position: fixed; top: 0; bottom: 0; left: 0; z-index: 71;
+    width: 280px; max-width: 85vw;
+    padding-bottom: env(safe-area-inset-bottom);
+    transform: translateX(-100%); visibility: hidden;
+    transition: transform 0.2s ease, visibility 0s linear 0.2s;
+    box-shadow: none;
+  }
+  .drawer-open .sidebar {
+    transform: none; visibility: visible;
+    transition: transform 0.2s ease;
+    box-shadow: 4px 0 24px rgba(0, 0, 0, 0.35);
+  }
+  .sidebar-toggle { display: none; }
+  .sidebar .nav-item { min-height: 44px; }
+  .drawer-scrim { display: block; position: fixed; inset: 0; z-index: 70; background: rgba(0, 0, 0, 0.5); }
+}
+@media (pointer: coarse) and (min-width: 700px) and (max-width: 1366px) and (min-height: 600px) and (prefers-reduced-motion: reduce) {
+  .sidebar, .drawer-open .sidebar { transition: none; }
+}
