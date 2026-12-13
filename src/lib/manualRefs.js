@@ -19,6 +19,8 @@ const QUALIFIER = new RegExp(String.raw`^\s*,?\s*\(?\s*(steps?|paras?|paragraphs
 const ITEMS_IN_TEXT = new RegExp(String.raw`\bitems?\s+(${NUM_LIST})`, 'gi')
 
 const PATTERNS = [
+  // Mercedes WIS document number: AR42.10-P-0010A, AP40.10-P-4050Z, AR42.10-P-0100-01A
+  { kind: 'wis', re: /\b([A-Z]{2}\d{2}\.\d{2}-[A-Z]-\d{4}(?:-\d{2})?[A-Z]{0,3})\b/g },
   // Chapter 11, Section 18 / Haynes ch.11 section 18 / Chapter 4C, Section 2
   { kind: 'chapterSection', re: /\b(?:chapter|ch\.?)\s*(\d{1,2}[a-d]?)\s*,?\s*(?:section|sect\.?)\s*(\d{1,2})\b/gi },
   // Haynes page form: 4A-6, section 7 / 4A•6 §7 / 4A-6/7 section 7 / 4A•6-7 §7
@@ -83,7 +85,9 @@ export function findRefs(text, ctx = {}) {
       const after = s.slice(end)
       let ref
 
-      if (kind === 'ipc') {
+      if (kind === 'wis') {
+        ref = { type: 'wis', doc: m[1].toUpperCase() }
+      } else if (kind === 'ipc') {
         ref = { type: 'ipc', group: m[2], sub: m[3], items: [], strong: Boolean(m[1]) }
       } else if (kind === 'selfSteps') {
         ref = { type: 'selfSteps', focus: { kind: 'step', list: parseNumList(m[1]) } }
@@ -150,7 +154,13 @@ export function buildRefIndex(procedures = [], diagrams = []) {
     const key = `${d.catalog_group}/${d.subgroup}`
     if (!ipc.has(key)) ipc.set(key, { id: d.id, title: d.diagram_title || '' })
   }
-  return { sections, ipc }
+  // WIS pages by their document number, from external_key ".../wis/AR42.10-P-0080AM".
+  const wis = new Map()
+  for (const p of procedures) {
+    const doc = String(p.external_key || '').match(/\/wis\/([^/]+)$/)?.[1]
+    if (doc && !wis.has(doc.toUpperCase())) wis.set(doc.toUpperCase(), { id: p.id, title: p.title })
+  }
+  return { sections, ipc, wis }
 }
 
 // Splits text into plain strings and resolved references for display.
@@ -175,6 +185,10 @@ export function segmentText(text, index, ctx = {}) {
         const label = `${ref.chapter}.${String(ref.section).padStart(2, '0')}`
         seg = { text: f.text, missing: `No procedure ${label} on this car` }
       }
+    } else if (ref.type === 'wis') {
+      // WIS also names pages for other models; those aren't loaded, so they stay plain text.
+      const hit = index.wis?.get(ref.doc)
+      if (hit && hit.id !== ctx.procedureId) seg = { text: f.text, link: { to: 'procedure', id: hit.id, title: hit.title, self: false } }
     } else if (ref.type === 'selfSteps') {
       if (ctx.procedureId && !ctx.isSource) seg = { text: f.text, link: { to: 'procedure', id: ctx.procedureId, focus: ref.focus, self: true } }
     } else if (ref.type === 'ipc') {

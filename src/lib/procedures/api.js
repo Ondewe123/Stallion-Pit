@@ -166,7 +166,7 @@ export function getRun(runId) {
   return wrap(async () => {
     const { data, error } = await supabase
       .from('procedure_runs')
-      .select('*, procedure_run_steps(*), procedures(id, title, updated_at, sources), snags(id, title)')
+      .select('*, procedure_run_steps(*), procedures(id, title, updated_at, sources, external_key), snags(id, title)')
       .eq('id', runId)
       .single()
     if (error) return { data: null, error }

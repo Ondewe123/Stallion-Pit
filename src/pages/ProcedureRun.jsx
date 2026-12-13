@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useParams } from 'react-router-dom'
 import { canGoBack, useBack } from '../lib/useSubView'
 import RefText from '../components/RefText'
+import WisText from '../components/WisText'
+import { isDuplicateCaution, isWisProcedure } from '../lib/procedures/wisText'
 import { useRefIndex } from '../lib/useRefIndex'
 import { decodeFocus, describeFocus, focusStepNumbers, procedureChapter } from '../lib/manualRefs'
 import { getRun, sendQueueEntry } from '../lib/procedures/api'
@@ -12,7 +14,7 @@ import { drainQueue, enqueue, isNetworkError, isNewer, mergeServerAndQueue, read
 const RETRY_MS = 30000
 const msg = e => e?.message || String(e)
 
-function StepCard({ row, failedError, isCurrent, onSave, finished, busy, refs }) {
+function StepCard({ row, failedError, isCurrent, onSave, finished, busy, refs, wis = false }) {
   const detail = {
     caution: row.caution_snapshot,
     torque_nm: row.torque_nm_snapshot,
@@ -42,8 +44,10 @@ function StepCard({ row, failedError, isCurrent, onSave, finished, busy, refs })
         </span>
       </div>
       {detail?.branch_note && <RefText as="div" className="proc-branch" text={detail.branch_note} {...refs.props} />}
-      <RefText as="div" className="run-step-text" text={row.step_text_snapshot} {...refs.props} />
-      {detail?.caution && <div className="proc-caution">⚠ <RefText text={detail.caution} {...refs.props} /></div>}
+      {wis
+        ? <WisText className="run-step-text" text={row.step_text_snapshot} {...refs.props} />
+        : <RefText as="div" className="run-step-text" text={row.step_text_snapshot} {...refs.props} />}
+      {detail?.caution && !(wis && isDuplicateCaution(detail.caution, row.step_text_snapshot)) && <div className="proc-caution">⚠ <RefText text={detail.caution} {...refs.props} /></div>}
       <div className="proc-meta">
         {detail?.torque_nm != null && <span className="proc-torque">{Number(detail.torque_nm)} Nm{detail.torque_item ? ` · ${detail.torque_item}` : ''}</span>}
         {detail?.verify && <span className="badge badge-amber">verify</span>}
@@ -290,6 +294,7 @@ export default function ProcedureRun() {
               finished={finished}
               busy={sendingDirect}
               refs={refsFor(r)}
+              wis={isWisProcedure(run.procedures)}
             />
           ))}
         </div>

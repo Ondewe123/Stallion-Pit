@@ -65,3 +65,20 @@
 .proc-sub .proc-rows { padding-left: 16px; }
 .proc-subhead { display: flex; align-items: baseline; gap: 10px; padding: 8px 8px 4px 12px; font-size: 12px; font-weight: 600; letter-spacing: .3px; color: var(--text-muted); border-bottom: 1px solid var(--border); background: var(--surface-2); }
 .proc-subhead .proc-row-sec { color: var(--accent); }
+
+/* WIS page text: keep its lines, show its tables as tables */
+.wis-text { display: flex; flex-direction: column; gap: 2px; }
+.wis-line { overflow-wrap: anywhere; }
+.wis-table-wrap { overflow-x: auto; margin: 4px 0; }
+.wis-table { border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.wis-table td { border: 1px solid var(--border); padding: 3px 8px; vertical-align: top; }
+.proc-caution { white-space: pre-line; }
+
+/* Pinned job drawing on WIS repair pages */
+.wis-pin { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 10px; margin: 0 0 10px; padding: 6px 8px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 2px 6px rgba(0, 0, 0, .12); cursor: zoom-in; width: 100%; text-align: left; color: var(--text); font: inherit; }
+.wis-pin img { flex: none; height: 72px; width: auto; max-width: 45%; object-fit: contain; background: #fff; border: 1px solid var(--border); border-radius: 4px; }
+.wis-pin-text { min-width: 0; font-size: 13px; color: var(--text-muted); }
+.wis-pin-text strong { display: block; color: var(--text-strong); font-size: 14px; }
+@media (min-width: 900px) { .wis-pin img { height: 120px; max-width: 40%; } }
+.proc-figure img { cursor: zoom-in; }
+.proc-figure-btn { display: block; padding: 0; border: 0; background: none; max-width: 100%; }
