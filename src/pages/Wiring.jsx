@@ -1,116 +1,15 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useAuth } from '../contexts/AuthContext'
 import { useVehicle } from '../contexts/VehicleContext'
 import { useSubView } from '../lib/useSubView'
 import {
   centreOn, clampView, decodeColour, decodeSize, fitHeight, hitTest, legendFor, linkedNets, locationsFor,
-  componentNets, partBox, netForToken, netInfo, netsBox, WIRE_COLOURS, searchOtherDiagrams, searchTokens, splitPin, toDiagram, trackAt, zoomAt,
+  componentNets, partBox, netForToken, netInfo, netsBox, WIRE_COLOURS, searchOtherDiagrams, searchTokens, splitPin, trackAt, zoomAt,
 } from '../lib/wiring/model'
 import { getBlob, getJson, isMissing, isSaved, saveAllOffline, wiringPath } from '../lib/wiring/store'
-
-const FINGER = 14 // px: how close a tap must be to a wire or label
-
-// The diagram drawing itself: set once per diagram, never re-rendered while panning.
-const Markup = memo(function Markup({ html }) {
-  return <g dangerouslySetInnerHTML={{ __html: html }} />
-})
-
-// Size of an element that may mount later (callback ref), kept current with ResizeObserver.
-function useSize() {
-  const [el, setEl] = useState(null)
-  const [size, setSize] = useState({ w: 0, h: 0 })
-  useEffect(() => {
-    if (!el) return
-    const ro = new ResizeObserver(([e]) => setSize({ w: e.contentRect.width, h: e.contentRect.height }))
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [el])
-  return [setEl, size]
-}
-
-function Viewer({ d, view, setView, size, overlay, onTap }) {
-  const ref = useRef(null)
-  const pointers = useRef(new Map())
-  const gesture = useRef(null)
-  const viewRef = useRef(view)
-  useEffect(() => { viewRef.current = view }, [view])
-
-  const local = e => {
-    const r = ref.current.getBoundingClientRect()
-    return { x: e.clientX - r.left, y: e.clientY - r.top }
-  }
-
-  useEffect(() => {
-    const el = ref.current
-    if (!el) return
-    const onWheel = e => {
-      e.preventDefault()
-      const r = el.getBoundingClientRect()
-      const f = Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0018))
-      setView(v => clampView(zoomAt(v, f, e.clientX - r.left, e.clientY - r.top), d, r.width, r.height))
-    }
-    el.addEventListener('wheel', onWheel, { passive: false })
-    return () => el.removeEventListener('wheel', onWheel)
-  }, [d, setView])
-
-  const down = e => {
-    ref.current.setPointerCapture?.(e.pointerId)
-    pointers.current.set(e.pointerId, local(e))
-    const pts = [...pointers.current.values()]
-    if (pts.length === 1) gesture.current = { kind: 'pan', start: pts[0], last: pts[0], moved: 0, t: Date.now() }
-    else if (pts.length === 2) {
-      gesture.current = { kind: 'pinch', dist: Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y), mid: { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 }, moved: 99 }
-    }
-  }
-  const move = e => {
-    if (!pointers.current.has(e.pointerId)) return
-    pointers.current.set(e.pointerId, local(e))
-    const g = gesture.current
-    if (!g) return
-    const pts = [...pointers.current.values()]
-    if (g.kind === 'pan' && pts.length === 1) {
-      const p = pts[0]
-      const dx = p.x - g.last.x, dy = p.y - g.last.y
-      g.moved += Math.abs(dx) + Math.abs(dy); g.last = p
-      if (g.moved > 5) setView(v => clampView({ ...v, tx: v.tx + dx, ty: v.ty + dy }, d, size.w, size.h))
-    } else if (g.kind === 'pinch' && pts.length >= 2) {
-      const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y)
-      const mid = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 }
-      const f = dist / (g.dist || dist)
-      setView(v => {
-        const z = zoomAt(v, f, mid.x, mid.y)
-        return clampView({ ...z, tx: z.tx + mid.x - g.mid.x, ty: z.ty + mid.y - g.mid.y }, d, size.w, size.h)
-      })
-      g.dist = dist; g.mid = mid
-    }
-  }
-  const up = e => {
-    const g = gesture.current
-    const p = pointers.current.get(e.pointerId)
-    pointers.current.delete(e.pointerId)
-    if (g?.kind === 'pan' && g.moved <= 5 && Date.now() - g.t < 600 && p) {
-      const pt = toDiagram(viewRef.current, p.x, p.y)
-      onTap(pt.x, pt.y, FINGER / viewRef.current.s)
-    }
-    if (pointers.current.size === 0) gesture.current = null
-    else if (pointers.current.size === 1) {
-      const only = [...pointers.current.values()][0]
-      gesture.current = { kind: 'pan', start: only, last: only, moved: 99, t: 0 }
-    }
-  }
-
-  return (
-    <svg ref={ref} className="wr-canvas" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
-      role="img" aria-label="Wiring diagram. Drag to move, pinch or scroll to zoom, tap a wire or code.">
-      <style>{'.wr-canvas text{font-family:Arial,Helvetica,sans-serif;font-size:6px;fill:#000;stroke:#000;stroke-width:.1}'}</style>
-      <g transform={`translate(${view.tx} ${view.ty}) scale(${view.s})`}>
-        <rect x="0" y="0" width={d.w} height={d.h} fill="#fff" />
-        <Markup html={d.markup} />
-        {overlay}
-      </g>
-    </svg>
-  )
-}
+import { Viewer } from '../components/WiringViewer'
+import { useSize } from '../lib/wiring/useSize'
+import PageWiring from './WiringPages'
 
 function Colour({ code }) {
   const name = decodeColour(code)
@@ -446,6 +345,7 @@ export default function Wiring() {
   if (indexState === 'loading') return <div className="page">{header}<div className="placeholder-card"><p>Loading wiring diagrams…</p></div></div>
   if (indexState === 'none') return <div className="page">{header}<div className="placeholder-card"><p>No wiring diagrams are loaded for this car yet.</p></div></div>
   if (indexState === 'error') return <div className="page">{header}<div className="form-error">Couldn’t load the wiring diagrams. Check your signal and try again.</div></div>
+  if (index.kind === 'pages') return <PageWiring index={index} uid={uid} vehicleId={vid} vehicleName={activeVehicle.name} offline={!!idxRes.offline} />
 
   const whereEntries = selTok ? locationsFor(splitPin(selTok.t)?.connector || selTok.t, locs) : []
   const panel = sub === 'where' && selTok && whereEntries.length
