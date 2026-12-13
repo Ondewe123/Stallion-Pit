@@ -2,6 +2,7 @@
 
 import React, { act } from 'react'
 import { createRoot } from 'react-dom/client'
+import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Ipc, {
   buildPartFilterState,
@@ -51,7 +52,7 @@ function renderIpc() {
   const container = document.createElement('div')
   document.body.appendChild(container)
   const root = createRoot(container)
-  act(() => { root.render(<Ipc />) })
+  act(() => { root.render(<MemoryRouter><Ipc /></MemoryRouter>) })
   return { container, root }
 }
 
@@ -76,7 +77,7 @@ describe('Ipc vehicle switching', () => {
     const { container, root } = renderIpc()
 
     mockState.activeVehicle = { id: 'vehicle-b', name: 'Polo', vin: 'VIN-B' }
-    act(() => { root.render(<Ipc />) })
+    act(() => { root.render(<MemoryRouter><Ipc /></MemoryRouter>) })
 
     aCatalog.resolve({
       data: { id: 'catalog-a', source_name: 'ILcats', model_code: 'A-CATALOG' },
@@ -104,7 +105,7 @@ describe('Ipc vehicle switching', () => {
     const { container, root } = renderIpc()
 
     mockState.activeVehicle = { id: 'vehicle-b', name: 'Polo', vin: 'VIN-B' }
-    act(() => { root.render(<Ipc />) })
+    act(() => { root.render(<MemoryRouter><Ipc /></MemoryRouter>) })
 
     aCatalog.resolve({ data: null, error: { message: 'A failed' } })
     await aCatalog.promise

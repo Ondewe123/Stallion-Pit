@@ -24,6 +24,8 @@ import {
   selectedIpcPartIds,
 } from '../lib/ipc/snagParts'
 import { useSubView } from '../lib/useSubView'
+import { RefChips } from '../components/RefText'
+import { useRefIndex } from '../lib/useRefIndex'
 import { faultsBySnag } from '../lib/knownFaults/model'
 
 const SEVERITIES = ['Low', 'Medium', 'High', 'Critical']
@@ -579,6 +581,7 @@ function SnagForm({
 
 export default function Snags() {
   const { activeVehicle } = useVehicle()
+  const refIndex = useRefIndex(activeVehicle?.id)
   const navigate = useNavigate()
   const [logs, setLogs] = useState([])
   const [loading, setLoading] = useState(true)
@@ -934,6 +937,7 @@ export default function Snags() {
                   {[log.status, `reported ${log.reported_at}`, log.odometer_km ? `${Number(log.odometer_km).toLocaleString()} km` : null,
                     log.resolved_at ? `resolved ${log.resolved_at}` : null].filter(Boolean).join(' · ')}
                 </div>
+                <RefChips text={[log.description, log.notes].filter(Boolean).join('\n')} index={refIndex} from={`snag “${log.title}”`} />
                 {active && jobToBuySummary(log.work_orders) && (
                   <div className="job-card-meta job-card-tobuy">{jobToBuySummary(log.work_orders)}</div>
                 )}

@@ -17,11 +17,16 @@ export function useScrollMemory(containerRef) {
     const el = containerRef.current
     // A scroll caused by the page changing height (e.g. a list being swapped for a detail view)
     // is not the reader's position: skip it, or it would overwrite the spot we want to return to.
-    let lastHeights = ''
+    // Only a shrink can clamp: a single jump to the end of a page that just grew (e.g. scrolling
+    // to a referenced step) is a real position and is kept.
+    let lastMain = 0
+    let lastDoc = 0
     const save = () => {
-      const heights = `${el?.scrollHeight || 0}:${document.documentElement.scrollHeight}`
-      const changed = heights !== lastHeights
-      lastHeights = heights
+      const mainH = el?.scrollHeight || 0
+      const docH = document.documentElement.scrollHeight
+      const changed = mainH < lastMain || docH < lastDoc
+      lastMain = mainH
+      lastDoc = docH
       const atEnd = el
         ? el.scrollTop >= el.scrollHeight - el.clientHeight - 1 && window.scrollY >= document.documentElement.scrollHeight - window.innerHeight - 1
         : window.scrollY >= document.documentElement.scrollHeight - window.innerHeight - 1
