@@ -29,7 +29,8 @@ async function fetchIpc(vehicleId) {
     .from('ipc_parts')
     .select('id, branch, catalog_group, group_name, subgroup, diagram_title, item_no, part_number, replacement_numbers, quantity, name, usage, remarks')
     .eq('catalog_id', cat.id)
-    .order('part_number'))
+    .order('part_number')
+    .order('id'))
   if (e2) throw e2
   return collapseSupersededIpcParts(data || [])
 }

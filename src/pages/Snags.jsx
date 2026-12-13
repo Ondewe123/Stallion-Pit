@@ -707,7 +707,8 @@ export default function Snags() {
       .from('ipc_parts')
       .select('id, diagram_id, branch, catalog_group, group_name, subgroup, diagram_title, item_no, part_number, replacement_numbers, quantity, name, usage, remarks, source_url, diagram_image_url, price_url')
       .eq('catalog_id', catalog.id)
-      .order('part_number'))
+      .order('part_number')
+      .order('id'))
     if (error) {
       setIpcParts([])
       setIpcLoading(false)

@@ -159,14 +159,16 @@ export default function Ipc() {
           .select('*')
           .eq('catalog_id', cat.id)
           .order('catalog_group')
-          .order('subgroup')),
+          .order('subgroup')
+          .order('id')),
         fetchAllRows(() => supabase
           .from('ipc_parts')
           .select('*')
           .eq('catalog_id', cat.id)
           .order('catalog_group')
           .order('subgroup')
-          .order('item_no')),
+          .order('item_no')
+          .order('id')),
       ])
       if (!isCurrent()) return
       if (diagramErr || partErr) {
