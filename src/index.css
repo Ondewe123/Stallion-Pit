@@ -1637,3 +1637,17 @@ input:focus, textarea:focus, select:focus { border-color: var(--accent-fill); bo
 .dtc-scan-modules .mono { display: inline-block; min-width: 52px; color: var(--accent); }
 a.row-btn { text-decoration: none; display: inline-flex; align-items: center; }
 @media (max-width: 640px) { .dtc-scan > .stamp { width: 58px; font-size: 10px; } }
+
+/* DTC reference meanings (dtc_library) */
+.dtc-meaning { margin-top: 3px; font-size: 12px; font-weight: 400; color: var(--text-muted, var(--text)); max-width: 72ch; }
+.dtc-meaning > summary { cursor: pointer; list-style: none; line-height: 1.4; }
+.dtc-meaning > summary::-webkit-details-marker { display: none; }
+.dtc-meaning > summary::before { content: '▸'; display: inline-block; width: 1em; color: var(--text-faint); }
+.dtc-meaning[open] > summary::before { content: '▾'; }
+.dtc-meaning-tag { display: inline-block; margin-right: 5px; padding: 0 4px; font-size: 10px; font-weight: 600; letter-spacing: .04em; border: 1px solid var(--edge); border-radius: 2px; color: var(--text-faint); }
+.dtc-meaning-more { color: var(--text-faint); }
+.dtc-meaning-body { margin: 4px 0 6px 1em; padding-left: 8px; border-left: 2px solid var(--edge); }
+.dtc-meaning-body p { margin: 0 0 4px; white-space: pre-line; }
+.dtc-meaning-label { font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--text-faint); margin-top: 3px; }
+.dtc-meaning-variant { font-weight: 600; color: var(--text); }
+.dtc-meaning-src { font-size: 10px; color: var(--text-faint); }

@@ -1,9 +1,10 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useMemo } from 'react'
 import { useVehicle } from '../contexts/VehicleContext'
 import { supabase } from '../lib/supabase'
 import { localToday } from '../lib/dates'
 import { useSubView } from '../lib/useSubView'
 import { groupCodesByModule } from '../lib/dtcScans'
+import { indexLibrary, lookupCode, sourceLabel } from '../lib/dtcLibrary'
 
 const STATES = ['Pending', 'Stored', 'Permanent']
 const STATE_BADGE = { Pending: 'badge-gold', Stored: 'badge-amber', Permanent: 'badge-red' }
@@ -102,7 +103,31 @@ function ScanForm({ initial = EMPTY_SCAN, onSave, onCancel, saving }) {
   )
 }
 
-function ScanCard({ scan, codes, open, onToggle, onEdit, onAddCode }) {
+// Reference meaning for a logged code, from the dtc_library table.
+function CodeMeaning({ hit }) {
+  if (!hit) return null
+  const first = hit.entries[0]
+  return (
+    <details className="dtc-meaning">
+      <summary>
+        <span className="dtc-meaning-tag">{first.source?.startsWith('VW') ? 'VW' : 'Ref'}</span>
+        {first.meaning}
+        {hit.entries.length > 1 && <span className="dtc-meaning-more"> +{hit.entries.length - 1}</span>}
+        {!hit.sameModule && <span className="dtc-meaning-more"> (from {first.system} table)</span>}
+      </summary>
+      {hit.entries.map(e => (
+        <div key={e.id} className="dtc-meaning-body">
+          {hit.entries.length > 1 && <div className="dtc-meaning-variant">{e.meaning}</div>}
+          {e.causes && <><div className="dtc-meaning-label">Possible causes</div><p>{e.causes}</p></>}
+          {e.fix && <><div className="dtc-meaning-label">Fix</div><p>{e.fix}</p></>}
+          <div className="dtc-meaning-src">{sourceLabel(e)}</div>
+        </div>
+      ))}
+    </details>
+  )
+}
+
+function ScanCard({ scan, codes, open, onToggle, onEdit, onAddCode, meaning }) {
   const [showCopy, setShowCopy] = useState(false)
   const groups = groupCodesByModule(codes)
   return (
@@ -128,7 +153,7 @@ function ScanCard({ scan, codes, open, onToggle, onEdit, onAddCode }) {
                 <h5>{g.module}</h5>
                 <ul>
                   {g.codes.map(c => (
-                    <li key={c.id}><span className="mono">{c.code}</span> {c.description}{c.cleared ? <span className="badge badge-green" style={{ marginLeft: 6 }}>Cleared</span> : null}</li>
+                    <li key={c.id}><span className="mono">{c.code}</span> {c.description}{c.cleared ? <span className="badge badge-green" style={{ marginLeft: 6 }}>Cleared</span> : null}<CodeMeaning hit={meaning(c)} /></li>
                   ))}
                 </ul>
               </section>
@@ -145,6 +170,7 @@ export default function Dtc() {
   const { activeVehicle } = useVehicle()
   const [codes, setCodes] = useState([])
   const [scans, setScans] = useState([])
+  const [library, setLibrary] = useState([])
   const [openScans, setOpenScans] = useState(() => new Set())
   const [scanPreset, setScanPreset] = useState(null)
   const [snags, setSnags] = useState([])
@@ -162,20 +188,24 @@ export default function Dtc() {
   const fetchData = useCallback(async () => {
     if (!activeVehicle) return
     setLoading(true)
-    const [{ data: d }, { data: sn }, { data: wo }, { data: f }, { data: s }, { data: sc }] = await Promise.all([
+    const [{ data: d }, { data: sn }, { data: wo }, { data: f }, { data: s }, { data: sc }, { data: lib }] = await Promise.all([
       supabase.from('dtc_codes').select('*').eq('vehicle_id', activeVehicle.id).order('logged_at', { ascending: false }).order('created_at'),
       supabase.from('snags').select('id, title').eq('vehicle_id', activeVehicle.id).order('reported_at', { ascending: false }),
       supabase.from('work_orders').select('id, title').eq('vehicle_id', activeVehicle.id).order('opened_at', { ascending: false }),
       supabase.from('fuel_logs').select('odometer_km').eq('vehicle_id', activeVehicle.id).order('odometer_km', { ascending: false }).limit(1),
       supabase.from('service_logs').select('odometer_km').eq('vehicle_id', activeVehicle.id).order('odometer_km', { ascending: false }).limit(1),
       supabase.from('dtc_scans').select('*').eq('vehicle_id', activeVehicle.id).order('scanned_at', { ascending: false }),
+      supabase.from('dtc_library').select('id, code, alt_code, system, meaning, causes, fix, source, source_model'),
     ])
-    setCodes(d || []); setSnags(sn || []); setWorkOrders(wo || []); setScans(sc || [])
+    setCodes(d || []); setSnags(sn || []); setWorkOrders(wo || []); setScans(sc || []); setLibrary(lib || [])
     setCurrentOdo(Math.max(Number(f?.[0]?.odometer_km || 0), Number(s?.[0]?.odometer_km || 0)))
     setLoading(false)
   }, [activeVehicle])
 
   useEffect(() => { fetchData() }, [fetchData])
+
+  const libIndex = useMemo(() => indexLibrary(library), [library])
+  const meaning = useCallback((c) => lookupCode(libIndex, c.code, c.module), [libIndex])
 
   const clean = (form) => {
     const out = { ...form }
@@ -306,7 +336,8 @@ export default function Dtc() {
                     open={openScans.has(sc.id)}
                     onToggle={() => setOpenScans(prev => { const n = new Set(prev); if (n.has(sc.id)) n.delete(sc.id); else n.add(sc.id); return n })}
                     onEdit={() => { setSelected(sc); setView('edit-scan') }}
-                    onAddCode={() => { setScanPreset({ scan_id: sc.id, logged_at: String(sc.scanned_at).slice(0, 10), scanner: sc.scanner || '' }); setView('add') }} />
+                    onAddCode={() => { setScanPreset({ scan_id: sc.id, logged_at: String(sc.scanned_at).slice(0, 10), scanner: sc.scanner || '' }); setView('add') }}
+                    meaning={meaning} />
                 ))}
               </div>
       ) : loading ? <div className="placeholder-card"><p>Loading...</p></div>
@@ -325,6 +356,7 @@ export default function Dtc() {
                           <span className="mono">{d.code}</span> {d.returned && <span title="Returned after clearing" style={{ color: 'var(--warning-strong)' }}>↻</span>}
                           {d.description && <div style={{ fontSize: 11, color: 'var(--text-faint)' }}>{d.description}</div>}
                           {d.module && <div style={{ fontSize: 11, color: 'var(--text-faint)' }}>{d.module}</div>}
+                          <CodeMeaning hit={meaning(d)} />
                         </td>
                         <td><span className={`badge ${STATE_BADGE[d.code_state] || 'badge'}`}>{d.code_state}</span></td>
                         <td><span className={`badge ${LIFE_BADGE[life]}`}>{life}</span></td>
