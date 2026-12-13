@@ -322,7 +322,8 @@ function VehicleDetail({ vehicle, onEdit, onBack }) {
     { label: 'Running Cost',   value: vehicle.running_cost_km != null ? `KES ${Number(vehicle.running_cost_km).toFixed(1)}/km` : null },
     { label: 'Tyre Size',      value: vehicle.tyre_size },
     { label: 'Battery',        value: vehicle.battery_spec },
-    { label: 'OBD Notes',      value: vehicle.obd_notes },
+    // The Scanner section replaces the old free-text note when it is filled in.
+    { label: 'OBD Notes',      value: vehicle.scanner_capabilities ? null : vehicle.obd_notes },
     { label: 'Purchase Date',  value: vehicle.purchase_date },
     { label: 'Purchase Price', value: vehicle.purchase_price_kes ? `KES ${Number(vehicle.purchase_price_kes).toLocaleString()}` : null },
     { label: 'ODO at Purchase',value: vehicle.odometer_at_purchase ? `${Number(vehicle.odometer_at_purchase).toLocaleString()} km` : null },
