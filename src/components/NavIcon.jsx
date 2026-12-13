@@ -12,6 +12,7 @@ const P = {
   jobs: <><path d="M8 6V4h8v2" /><rect x="3" y="6" width="18" height="14" rx="2" /><path d="M3 12h18M11 12v2h2v-2" /></>,
   procedures: <><path d="M4 4h6a3 3 0 0 1 3 3v13a2 2 0 0 0-2-2H4Z" /><path d="M20 4h-4a3 3 0 0 0-3 3v13a2 2 0 0 1 2-2h5Z" /></>,
   snags: <><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" /><path d="M12 9v4M12 17h.01" /></>,
+  faults: <><path d="M5 21V4" /><path d="M5 4h11l-2 4 2 4H5" /></>,
   dtc: <><path d="M3 12h4l2-5 4 10 2-5h6" /></>,
   documents: <><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9Z" /><path d="M14 3v6h6M8 13h8M8 17h5" /></>,
   analysis: <><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" /></>,

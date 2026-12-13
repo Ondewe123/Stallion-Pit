@@ -24,6 +24,7 @@ import {
   selectedIpcPartIds,
 } from '../lib/ipc/snagParts'
 import { useSubView } from '../lib/useSubView'
+import { faultsBySnag } from '../lib/knownFaults/model'
 
 const SEVERITIES = ['Low', 'Medium', 'High', 'Critical']
 const STATUSES = ['Open', 'In Progress', 'Resolved', "Won't Fix"]
@@ -604,6 +605,7 @@ export default function Snags() {
   const [loadError, setLoadError] = useState(null)
 
   const [runsBySnag, setRunsBySnag] = useState({})
+  const [faultsForSnag, setFaultsForSnag] = useState({})
   // Include runs with ticks still waiting on this phone (e.g. started after the list was saved).
   const runsShown = useMemo(() => withQueuedRuns(runsBySnag, procStorage, queuedRunIds(procStorage)), [runsBySnag])
 
@@ -652,6 +654,16 @@ export default function Snags() {
   }, [activeVehicle])
 
   useEffect(() => { fetchLogs() }, [fetchLogs])
+
+  // Known faults (other owners' reports) linked to these snags. Optional: no chip if it fails.
+  useEffect(() => {
+    if (!activeVehicle?.id) return
+    let cancelled = false
+    supabase.from('known_faults').select('id, title, status, confidence, snag_id')
+      .eq('vehicle_id', activeVehicle.id).not('snag_id', 'is', null)
+      .then(({ data, error }) => { if (!cancelled) setFaultsForSnag(error ? {} : faultsBySnag(data)) })
+    return () => { cancelled = true }
+  }, [activeVehicle?.id])
 
   useEffect(() => {
     const ids = logs.map(l => l.id).filter(Boolean)
@@ -945,6 +957,16 @@ export default function Snags() {
                     </div>
                   )
                 })}
+                {(faultsForSnag[log.id] || []).length > 0 && (
+                  <div className="row-actions" style={{ flexWrap: 'wrap', marginTop: 3 }}>
+                    {faultsForSnag[log.id].map(f => (
+                      <button key={f.id} className="row-btn kf-snag-chip" title="Known fault other owners report"
+                        onClick={() => navigate('/known-faults', { state: { openFault: f.id } })}>
+                        ⚑ {f.title} · {f.status}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 {(log.snag_ipc_parts || []).length > 0 && (
                   <div className="job-card-meta mono">
                     IPC: {(log.snag_ipc_parts || []).map(link => {
