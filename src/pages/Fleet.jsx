@@ -391,7 +391,8 @@ export default function Fleet() {
     const { data, error } = await fetchAllRows(() => supabase
       .from('ipc_parts')
       .select('usage, remarks, name')
-      .eq('catalog_id', catalog.id))
+      .eq('catalog_id', catalog.id)
+      .order('id'))
     setOptionCandidates(error ? [] : buildOptionCodeCandidates(data || []))
     setOptionCodesLoading(false)
   }, [])
