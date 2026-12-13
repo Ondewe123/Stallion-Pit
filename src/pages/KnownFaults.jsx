@@ -154,15 +154,15 @@ function FaultCard({ f, open, onToggle, snag, procTitles, onEdit, onDelete, dele
           </div>
         )}
         {(f.procedure_ids || []).length > 0 && (
-          <div className="row-actions" style={{ flexWrap: 'wrap' }}>
+          <div className="row-actions kf-procs" style={{ flexWrap: 'wrap' }}>
             {f.procedure_ids.map(id => (
-              <button key={id} className="row-btn" onClick={() => navigate('/procedures', { state: { viewStack: [`p:${id}`] } })}>
+              <button key={id} className="row-btn" title={procTitles.get(id) || 'Procedure'} onClick={() => navigate('/procedures', { state: { viewStack: [`p:${id}`] } })}>
                 📘 {procTitles.get(id) || 'Procedure'}
               </button>
             ))}
           </div>
         )}
-        <div className="row-actions snag-actions">
+        {open && <div className="row-actions snag-actions">
           {snag && <button className="row-btn" onClick={() => navigate('/snags')}>→ Snag</button>}
           {f.status !== 'Confirmed' && <button className="row-btn" onClick={() => onStatus(f, 'Confirmed')}>Confirmed</button>}
           {f.status !== 'Ruled out' && <button className="row-btn" onClick={() => onStatus(f, 'Ruled out')}>Ruled out</button>}
@@ -173,7 +173,7 @@ function FaultCard({ f, open, onToggle, snag, procTitles, onEdit, onDelete, dele
               <button className="row-btn" onClick={() => setDeleteConfirm(null)}>Cancel</button>
             </>
           ) : <button className="row-btn row-btn-danger" onClick={() => setDeleteConfirm(f.id)}>Delete</button>}
-        </div>
+        </div>}
       </div>
     </article>
   )

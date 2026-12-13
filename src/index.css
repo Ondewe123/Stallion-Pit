@@ -1620,3 +1620,9 @@ input:focus, textarea:focus, select:focus { border-color: var(--accent-fill); bo
 .kf-picker button { all: unset; cursor: pointer; display: block; width: 100%; box-sizing: border-box; padding: 6px 8px; font-size: 13px; }
 .kf-picker button:hover, .kf-picker button:focus-visible { background: var(--surface-2); }
 .kf-snag-chip { color: var(--accent); }
+.kf-procs .row-btn { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kf-card > .stamp { align-items: flex-start; padding-top: 12px; }
+@media (max-width: 640px) {
+  .kf-card > .stamp { width: 58px; font-size: 10px; }
+  .kf-head { flex-direction: column; gap: 4px; }
+}
