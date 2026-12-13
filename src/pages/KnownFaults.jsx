@@ -4,6 +4,8 @@ import { useVehicle } from '../contexts/VehicleContext'
 import { supabase } from '../lib/supabase'
 import { fetchAllRows } from '../lib/supabase/fetchAllRows'
 import { useSubView } from '../lib/useSubView'
+import RefText from '../components/RefText'
+import { useRefIndex } from '../lib/useRefIndex'
 import {
   CONFIDENCE, CONFIDENCE_BADGE, STATUSES, STATUS_STAMP, SYSTEMS,
   formatSources, groupBySystem, isWebLink, lines, matchesFaultQuery, parsePartNumbers, parseSources,
@@ -115,7 +117,7 @@ function FaultForm({ initial, onSave, onCancel, saving, snags, procedures }) {
   )
 }
 
-function FaultCard({ f, open, onToggle, snag, procTitles, onEdit, onDelete, deleteConfirm, setDeleteConfirm, onStatus }) {
+function FaultCard({ f, open, onToggle, snag, procTitles, onEdit, onDelete, deleteConfirm, setDeleteConfirm, onStatus, refIndex }) {
   const navigate = useNavigate()
   const causes = lines(f.causes)
   return (
@@ -134,16 +136,16 @@ function FaultCard({ f, open, onToggle, snag, procTitles, onEdit, onDelete, dele
         </div>
         {open && (
           <div className="kf-detail">
-            {f.symptoms && <section><h5>Symptoms</h5><p>{f.symptoms}</p></section>}
-            {causes.length > 0 && <section><h5>Likely causes</h5><ol>{causes.map((c, i) => <li key={i}>{c}</li>)}</ol></section>}
-            {f.fix && <section><h5>Fix that worked</h5><p>{f.fix}</p></section>}
+            {f.symptoms && <section><h5>Symptoms</h5><RefText as="p" text={f.symptoms} index={refIndex} from={f.title} /></section>}
+            {causes.length > 0 && <section><h5>Likely causes</h5><ol>{causes.map((c, i) => <li key={i}><RefText text={c} index={refIndex} from={f.title} /></li>)}</ol></section>}
+            {f.fix && <section><h5>Fix that worked</h5><RefText as="p" text={f.fix} index={refIndex} from={f.title} /></section>}
             {(f.part_numbers?.length > 0 || f.cost_note) && (
               <section className="kf-row">
                 {f.part_numbers?.length > 0 && <div><h5>Part numbers</h5><p className="mono">{f.part_numbers.join(', ')}</p></div>}
                 {f.cost_note && <div><h5>Cost</h5><p>{f.cost_note}</p></div>}
               </section>
             )}
-            {f.notes && <section><h5>Notes</h5><p>{f.notes}</p></section>}
+            {f.notes && <section><h5>Notes</h5><RefText as="p" text={f.notes} index={refIndex} from={f.title} /></section>}
             {(f.sources || []).length > 0 && (
               <section><h5>Sources</h5>
                 <ul className="kf-sources">
@@ -181,6 +183,7 @@ function FaultCard({ f, open, onToggle, snag, procTitles, onEdit, onDelete, dele
 
 export default function KnownFaults() {
   const { activeVehicle } = useVehicle()
+  const refIndex = useRefIndex(activeVehicle?.id)
   const location = useLocation()
   const [faults, setFaults] = useState([])
   const [snags, setSnags] = useState([])
@@ -330,7 +333,7 @@ export default function KnownFaults() {
               <h3 className="kf-group-title">{g.system} <small>{g.faults.length}</small></h3>
               <div className="snag-board">
                 {g.faults.map(f => (
-                  <FaultCard key={f.id} f={f} open={openIds.has(f.id)} onToggle={() => toggle(f.id)}
+                  <FaultCard key={f.id} f={f} refIndex={refIndex} open={openIds.has(f.id)} onToggle={() => toggle(f.id)}
                     snag={f.snag_id ? snagById.get(f.snag_id) : null} procTitles={procTitles}
                     onEdit={() => { setSelected(f); setView('edit') }}
                     onDelete={handleDelete} deleteConfirm={deleteConfirm} setDeleteConfirm={setDeleteConfirm} onStatus={setStatus} />

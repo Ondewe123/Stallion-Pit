@@ -1,5 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
+import { useLocation, useSearchParams } from 'react-router-dom'
 import { useVehicle } from '../contexts/VehicleContext'
+import { canGoBack, useBack } from '../lib/useSubView'
+import { parseNumList } from '../lib/manualRefs'
+import '../styles/refs.css'
 import { supabase } from '../lib/supabase'
 import { filterParts, groupOptions, sortIpcParts } from '../lib/ipc/search'
 import { sortByVehicleOptions } from '../lib/ipc/optionCodes'
@@ -101,6 +105,15 @@ export default function Ipc() {
   const [batchAttaching, setBatchAttaching] = useState(false)
   const [openNodes, setOpenNodes] = useState({})   // branch or group key -> open?
   const detailRef = useRef(null)
+  // Direct link to one diagram, e.g. /ipc?d=47-060&items=5,38 (from a manual reference in a plan).
+  const location = useLocation()
+  const [searchParams] = useSearchParams()
+  const goBack = useBack('/ipc')
+  const linkD = searchParams.get('d') || ''
+  const [linkGroup = '', linkSub = ''] = linkD.split('-')
+  const linkItems = useMemo(() => new Set(parseNumList(searchParams.get('items') || '')), [searchParams])
+  const refFrom = location.state?.refFrom || null
+  const [linkResult, setLinkResult] = useState(null)   // { d, found } once the linked diagram was looked up
 
   useEffect(() => {
     let cancelled = false
@@ -166,7 +179,12 @@ export default function Ipc() {
       setLoadedVehicleId(vehicleId)
       setDiagrams(diagramRows || [])
       setParts(partRows || [])
-      setSelectedDiagramId(diagramRows?.[0]?.id || '')
+      // A direct link (/ipc?d=47-060) opens on that diagram instead of the first one.
+      const linked = new URLSearchParams(window.location.search).get('d')
+      const [lg, ls] = (linked || '').split('-')
+      const hit = linked ? (diagramRows || []).find(d => String(d.catalog_group) === lg && String(d.subgroup) === ls) : null
+      setLinkResult(linked ? { d: linked, found: Boolean(hit) } : null)
+      setSelectedDiagramId(hit?.id || diagramRows?.[0]?.id || '')
       setLoading(false)
     }
 
@@ -326,6 +344,8 @@ export default function Ipc() {
   const misfitCount = useMemo(() => partsForActiveVehicle.filter(p => p.optionMisfit).length, [partsForActiveVehicle])
   const errorForActiveVehicle = scoped.error
 
+  const linkReady = Boolean(linkD) && linkResult?.d === linkD
+
   const groups = useMemo(() => groupOptions(diagramsForActiveVehicle), [diagramsForActiveVehicle])
   const branches = useMemo(() => [...new Set(diagramsForActiveVehicle.map(d => d.branch).filter(Boolean))].sort(), [diagramsForActiveVehicle])
   const visibleDiagrams = useMemo(() => filterVisibleDiagrams(diagramsForActiveVehicle, {
@@ -346,6 +366,19 @@ export default function Ipc() {
     query, selectedDiagramId, group, branch,
   }), [query, selectedDiagramId, group, branch])
   const shownParts = useMemo(() => filterParts(partsForActiveVehicle, partFilterState), [partsForActiveVehicle, partFilterState])
+  const isLinkedItem = part => linkReady && linkResult?.found && linkItems.size > 0 && linkItems.has(Number.parseInt(part.item_no, 10))
+
+  // Bring the linked items (or the diagram on a phone) into view once they are on screen.
+  const scrolledLink = useRef('')
+  useEffect(() => {
+    if (!linkReady || !linkResult?.found || scrolledLink.current === location.key) return
+    scrolledLink.current = location.key
+    requestAnimationFrame(() => {
+      const row = document.querySelector('.ipc-parts-table tr.is-ref-focus')
+      if (row) row.scrollIntoView({ block: 'center' })
+      else if (window.matchMedia?.('(max-width: 900px)').matches) detailRef.current?.scrollIntoView({ block: 'start' })
+    })
+  }, [linkReady, linkResult?.found, location.key])
 
   useEffect(() => {
     if (!catalogForActiveVehicle || !visibleDiagrams.length) return
@@ -371,6 +404,17 @@ export default function Ipc() {
         </p>
       </div>
       {errorForActiveVehicle && <div className="form-error">{errorForActiveVehicle}</div>}
+      {linkReady && (
+        <div className={linkResult?.found ? 'ref-banner' : 'proc-warning'} role="status">
+          <span>
+            {linkResult?.found
+              ? <>Diagram {linkGroup}/{linkSub}{linkItems.size ? `, items ${[...linkItems].join(', ')} highlighted` : ''}</>
+              : <>Diagram {linkGroup}/{linkSub} isn't in {activeVehicle.name}'s parts catalogue.</>}
+            {refFrom ? <> · from <strong>{refFrom}</strong></> : null}
+          </span>
+          {refFrom && canGoBack() && <button className="row-btn" onClick={goBack}>← Back</button>}
+        </div>
+      )}
       {assignMessage && (
         <div className={assignMessage.type === 'error' ? 'form-error' : 'form-success'}>{assignMessage.text}</div>
       )}
@@ -526,7 +570,7 @@ export default function Ipc() {
                       </th>
                       <th>Item</th><th>Part Number</th><th>Name</th><th>Qty</th><th>Replacement</th><th>Notes</th><th></th></tr></thead>
                     <tbody>{shownParts.map(part => (
-                      <tr key={part.id} className={[part.optionMisfit && 'ipc-part-misfit', ticked.has(part.id) && 'is-ticked'].filter(Boolean).join(' ') || undefined}>
+                      <tr key={part.id} className={[part.optionMisfit && 'ipc-part-misfit', ticked.has(part.id) && 'is-ticked', isLinkedItem(part) && 'is-ref-focus'].filter(Boolean).join(' ') || undefined}>
                         <td className="ipc-tick-cell">
                           <label className="ipc-tick">
                             <input

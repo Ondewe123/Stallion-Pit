@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useVehicle } from '../contexts/VehicleContext'
 import { normaliseVin, planImport } from '../lib/procedures/importPlan'
@@ -8,7 +8,14 @@ import {
 } from '../lib/procedures/api'
 import { groupByChapter, loadPins, matchesQuery, pinnedOnTop, savePins } from '../lib/procedures/organise'
 import '../styles/procedures.css'
-import { useSubView } from '../lib/useSubView'
+import { canGoBack, useSubView } from '../lib/useSubView'
+import RefText from '../components/RefText'
+import { useRefIndex } from '../lib/useRefIndex'
+import { describeFocus, focusStepNumbers, missingRefs, parseProcedureViewKey, procedureChapter } from '../lib/manualRefs'
+
+// Last copy of each opened procedure, so Back from a linked procedure shows the plan at once
+// (and the saved scroll position can be restored) while a fresh copy loads.
+const procCache = new Map()
 
 const LIST_STATE_KEY = 'sp.procedureList'
 function readListState() {
@@ -111,8 +118,19 @@ function StepEditor({ step, onSave, onCancel }) {
   )
 }
 
-function ProcedureDetail({ id, snagContext, onBack, onUse, onChanged, starting }) {
-  const [proc, setProc] = useState(null)
+// The line under a step: the manual it came from and where. Plans name the manual in source_ref
+// ("Haynes 4A.07", "IPC 47/060"), so that is shown with the detail when the detail doesn't repeat it.
+function sourceLine(step, sourceById) {
+  const src = sourceById[step.source_ref]
+  const detail = step.source_detail || ''
+  if (src) return { label: src.kind === 'wis' ? 'WIS' : src.kind === 'haynes' ? 'Haynes' : '', detail }
+  const ref = step.source_ref || ''
+  if (ref && !/^(GEN|HAYNES|WIS|ELSA)/i.test(ref) && !detail.includes(ref.replace(/^\S+\s+/, ''))) return { label: '', detail: `${ref} ${detail}`.trim() }
+  return { label: '', detail }
+}
+
+function ProcedureDetail({ id, focus, refFrom, snagContext, onBack, onUse, onChanged, starting }) {
+  const [proc, setProc] = useState(() => procCache.get(id) || null)
   const [error, setError] = useState(null)
   const [editing, setEditing] = useState(null)
   const [partMsg, setPartMsg] = useState({})
@@ -121,14 +139,37 @@ function ProcedureDetail({ id, snagContext, onBack, onUse, onChanged, starting }
 
   const load = useCallback(async () => {
     const { data, error: e } = await getProcedure(id)
-    if (e) setError(msg(e)); else setProc(data)
+    if (e) setError(msg(e)); else { procCache.set(id, data); setProc(data) }
   }, [id])
   useEffect(() => { load() }, [load])
+
+  const index = useRefIndex(proc?.vehicle_id)
+  const steps = proc?.procedure_steps
+  const chapter = useMemo(() => (proc ? procedureChapter(proc, steps) : null), [proc, steps])
+  const focusSteps = useMemo(() => focusStepNumbers(focus, steps || []), [focus, steps])
+  const focusKey = focusSteps.join(',')
+
+  // Opened from a reference: bring the first referenced step into view once the steps are there.
+  const scrolledFor = useRef('')
+  useEffect(() => {
+    if (!focusKey || !proc || scrolledFor.current === `${id}:${focusKey}`) return
+    scrolledFor.current = `${id}:${focusKey}`
+    requestAnimationFrame(() => document.getElementById(`step-${focusSteps[0]}`)?.scrollIntoView({ block: 'center' }))
+  }, [focusKey, focusSteps, id, proc])
 
   if (error && !proc) return <div className="form-error">{error}</div>
   if (!proc) return <div className="placeholder-card"><p>Loading…</p></div>
 
   const sourceById = Object.fromEntries((proc.sources || []).map(s => [s.ref, s]))
+  const focusSet = new Set(focusSteps)
+  const fromLabel = (s) => `${proc.title.length > 48 ? `${proc.title.slice(0, 46)}…` : proc.title}${s ? `, step ${s.step_no}` : ''}`
+  const stepCtx = (s, isSource = false) => ({ chapter: procedureChapter(proc, [s]) || chapter, procedureId: proc.id, isSource })
+  const unmatched = missingRefs(
+    [proc.summary, ...proc.procedure_steps.flatMap(s => [s.text, s.caution, s.branch_note, sourceLine(s, sourceById).detail])],
+    index,
+    i => (i === 0 ? { chapter, procedureId: proc.id } : stepCtx(proc.procedure_steps[Math.floor((i - 1) / 4)], (i - 1) % 4 === 3)),
+  )
+  const backLabel = refFrom && canGoBack() ? `← Back to ${refFrom}` : '← All procedures'
   const phases = []
   for (const s of proc.procedure_steps) {
     const last = phases[phases.length - 1]
@@ -165,7 +206,7 @@ function ProcedureDetail({ id, snagContext, onBack, onUse, onChanged, starting }
 
   return (
     <div>
-      <button className="btn-back" onClick={onBack}>← All procedures</button>
+      <button className="btn-back ref-back" onClick={onBack} title={backLabel}>{backLabel}</button>
       {error && <div className="form-error">{error}</div>}
       <div className="proc-header">
         <h3>{proc.title}</h3>
@@ -173,7 +214,12 @@ function ProcedureDetail({ id, snagContext, onBack, onUse, onChanged, starting }
           <SourceBadges sources={proc.sources} />
           <span className={`badge ${proc.status === 'checked' ? 'badge-green' : 'badge-amber'}`}>{proc.status}</span>
         </div>
-        {proc.summary && <p className="proc-summary">{proc.summary}</p>}
+        {proc.summary && <RefText as="p" className="proc-summary" text={proc.summary} index={index} ctx={{ chapter, procedureId: proc.id }} from={fromLabel()} />}
+        {unmatched.length > 0 && (
+          <p className="ref-missing-note" title="Written like a manual or parts reference, but nothing on this car has that number. Check for a typo, or the section isn't loaded yet.">
+            ⚠ {unmatched.length === 1 ? 'Reference with no match:' : `${unmatched.length} references with no match:`} {unmatched.map((t, i) => <span key={t}>{i ? ', ' : ''}<span className="ref-miss">{t}</span></span>)}
+          </p>
+        )}
         {proc.ipc_catalog_group && <p className="proc-source">IPC group {proc.ipc_catalog_group}{proc.ipc_subgroup ? `/${proc.ipc_subgroup}` : ''} — see the IPC page</p>}
         <div className="row-actions" style={{ marginTop: 8 }}>
           {snagContext && <button className="btn-primary proc-btn-inline" disabled={starting} onClick={() => onUse(proc)}>{starting ? 'Starting…' : `Use on “${snagContext.title}”`}</button>}
@@ -228,11 +274,20 @@ function ProcedureDetail({ id, snagContext, onBack, onUse, onChanged, starting }
         </div>
       )}
 
+      {focus && (
+        <div className="ref-banner" role="status">
+          {focusSteps.length
+            ? <span>Showing {describeFocus(focus)}{focus.kind === 'para' ? ` (app ${focusSteps.length > 1 ? 'steps' : 'step'} ${focusSteps.join(', ')})` : ''}{refFrom ? <> from <strong>{refFrom}</strong></> : null}</span>
+            : <span>{describeFocus(focus)} not found in this procedure; showing it from the top.</span>}
+          {refFrom && canGoBack() && <button className="row-btn" onClick={onBack}>← Back</button>}
+        </div>
+      )}
+
       {phases.map(group => (
         <div key={`${group.phase}-${group.steps[0].step_no}`} className="card proc-block">
           <div className="form-section-title">{group.phase}</div>
           {group.steps.map(s => (
-            <div key={s.id} className="proc-step">
+            <div key={s.id} id={`step-${s.step_no}`} className={`proc-step${focusSet.has(s.step_no) ? ' is-ref-focus' : ''}`}>
               <div className="proc-step-no">{s.step_no}</div>
               <div className="proc-step-body">
                 {editing === s.id ? (
@@ -243,16 +298,19 @@ function ProcedureDetail({ id, snagContext, onBack, onUse, onChanged, starting }
                   }} />
                 ) : (
                   <>
-                    {s.branch_note && <div className="proc-branch">{s.branch_note}</div>}
-                    <div>{s.text}</div>
-                    {s.caution && <div className="proc-caution">⚠ {s.caution}</div>}
+                    {s.branch_note && <RefText as="div" className="proc-branch" text={s.branch_note} index={index} ctx={stepCtx(s)} from={fromLabel(s)} />}
+                    <RefText as="div" text={s.text} index={index} ctx={stepCtx(s)} from={fromLabel(s)} />
+                    {s.caution && <div className="proc-caution">⚠ <RefText text={s.caution} index={index} ctx={stepCtx(s)} from={fromLabel(s)} /></div>}
                     {s.image_path && <StepImage path={s.image_path} caption={s.image_caption} />}
                     <div className="proc-meta">
                       {s.torque_nm != null && <span className="proc-torque">{Number(s.torque_nm)} Nm{s.torque_item ? ` · ${s.torque_item}` : ''}</span>}
                       {s.verify && <span className="badge badge-amber">verify</span>}
                       {s.edited_at && <span className="badge">edited</span>}
                       {s.measure_label && <span className="badge">records: {s.measure_label}</span>}
-                      <span className="proc-source">{sourceById[s.source_ref]?.kind === 'wis' ? 'WIS' : sourceById[s.source_ref]?.kind === 'haynes' ? 'Haynes' : ''} {s.source_detail || ''}</span>
+                      {(() => {
+                        const line = sourceLine(s, sourceById)
+                        return <span className="proc-source">{line.label} <RefText text={line.detail} index={index} ctx={stepCtx(s, true)} from={fromLabel(s)} /></span>
+                      })()}
                       <button className="row-btn" onClick={() => setEditing(s.id)}>Edit</button>
                     </div>
                   </>
@@ -303,7 +361,8 @@ export default function Procedures() {
   const [listError, setListError] = useState(null)
   // The open procedure is a history entry, so Back (phone, browser or "← All procedures") returns to the list.
   const [view, setView] = useSubView('list')
-  const selectedId = view.startsWith('p:') ? view.slice(2) : null
+  const { id: selectedId, focus } = parseProcedureViewKey(view)
+  const refFrom = location.state?.refFrom || null
   const setSelectedId = useCallback(id => setView(id ? `p:${id}` : 'list'), [setView])
   const [plan, setPlan] = useState(null)
   const [importErrors, setImportErrors] = useState([])
@@ -460,7 +519,9 @@ export default function Procedures() {
       {plan && <ImportPreview plan={plan} busy={busy} onCancel={() => setPlan(null)} onConfirm={confirmImport} />}
 
       {selectedId ? (
-        <ProcedureDetail id={selectedId} snagContext={snagContext} onBack={() => setSelectedId(null)} onUse={startOnSnag} onChanged={fetchList} starting={busy} />
+        <ProcedureDetail key={view} id={selectedId} focus={focus} refFrom={refFrom} snagContext={snagContext}
+          onBack={() => (refFrom && canGoBack() ? navigate(-1) : setSelectedId(null))}
+          onUse={startOnSnag} onChanged={fetchList} starting={busy} />
       ) : loading ? (
         <div className="placeholder-card"><p>Loading…</p></div>
       ) : procedures.length === 0 ? (

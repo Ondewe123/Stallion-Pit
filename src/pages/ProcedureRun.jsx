@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useParams } from 'react-router-dom'
-import { useBack } from '../lib/useSubView'
+import { useLocation, useParams } from 'react-router-dom'
+import { canGoBack, useBack } from '../lib/useSubView'
+import RefText from '../components/RefText'
+import { useRefIndex } from '../lib/useRefIndex'
+import { decodeFocus, describeFocus, focusStepNumbers, procedureChapter } from '../lib/manualRefs'
 import { getRun, sendQueueEntry } from '../lib/procedures/api'
 import { runProgress } from '../lib/procedures/progress'
 import { runCacheKey as cacheKey } from '../lib/snagsCache'
@@ -9,7 +12,7 @@ import { drainQueue, enqueue, isNetworkError, isNewer, mergeServerAndQueue, read
 const RETRY_MS = 30000
 const msg = e => e?.message || String(e)
 
-function StepCard({ row, failedError, isCurrent, onSave, finished, busy }) {
+function StepCard({ row, failedError, isCurrent, onSave, finished, busy, refs }) {
   const detail = {
     caution: row.caution_snapshot,
     torque_nm: row.torque_nm_snapshot,
@@ -29,7 +32,7 @@ function StepCard({ row, failedError, isCurrent, onSave, finished, busy }) {
   })
 
   return (
-    <div className={`run-step ${done ? 'run-step-done' : ''} ${row.skipped ? 'run-step-skipped' : ''} ${isCurrent ? 'run-step-current' : ''}`}>
+    <div id={`step-${row.step_no}`} className={`run-step ${done ? 'run-step-done' : ''} ${row.skipped ? 'run-step-skipped' : ''} ${isCurrent ? 'run-step-current' : ''} ${refs.focused ? 'is-ref-focus' : ''}`}>
       <div className="run-step-head">
         <span className="run-step-no">{row.step_no}</span>
         <span className="run-sync" title={failedError || ''}>
@@ -38,13 +41,13 @@ function StepCard({ row, failedError, isCurrent, onSave, finished, busy }) {
           {state === 'failed' && '⚠ not sent yet'}
         </span>
       </div>
-      {detail?.branch_note && <div className="proc-branch">{detail.branch_note}</div>}
-      <div className="run-step-text">{row.step_text_snapshot}</div>
-      {detail?.caution && <div className="proc-caution">⚠ {detail.caution}</div>}
+      {detail?.branch_note && <RefText as="div" className="proc-branch" text={detail.branch_note} {...refs.props} />}
+      <RefText as="div" className="run-step-text" text={row.step_text_snapshot} {...refs.props} />
+      {detail?.caution && <div className="proc-caution">⚠ <RefText text={detail.caution} {...refs.props} /></div>}
       <div className="proc-meta">
         {detail?.torque_nm != null && <span className="proc-torque">{Number(detail.torque_nm)} Nm{detail.torque_item ? ` · ${detail.torque_item}` : ''}</span>}
         {detail?.verify && <span className="badge badge-amber">verify</span>}
-        {detail?.source_detail && <span className="proc-source">{detail.source_detail}</span>}
+        {detail?.source_detail && <RefText className="proc-source" text={detail.source_detail} {...refs.props} ctx={{ ...refs.props.ctx, isSource: true }} />}
       </div>
       {failedError && <div className="run-error">Not sent: {failedError}. It stays on this phone and retries automatically.</div>}
       {!finished && (
@@ -80,6 +83,7 @@ function StepCard({ row, failedError, isCurrent, onSave, finished, busy }) {
 
 export default function ProcedureRun() {
   const { runId } = useParams()
+  const location = useLocation()
   const goBack = useBack('/snags')
   const storage = useMemo(() => safeStorage(typeof window !== 'undefined' ? window : undefined), [])
   const [run, setRun] = useState(null)
@@ -206,6 +210,30 @@ export default function ProcedureRun() {
   const updatedSince = run?.procedures?.updated_at && run?.procedure_updated_at && isNewer(run.procedures.updated_at, run.procedure_updated_at)
   const currentNo = rows.find(r => !r.done_at && !r.skipped)?.step_no
 
+  // Manual references in the steps: resolved against this run's car. "steps 10-12" jumps within the run.
+  const refIndex = useRefIndex(run?.vehicle_id)
+  const runChapter = useMemo(() => (run ? procedureChapter(run.procedures || {}, run.procedure_run_steps || []) : null), [run])
+  const focus = decodeFocus(location.state?.focus)
+  const refFrom = location.state?.refFrom || null
+  const focusSteps = useMemo(() => focusStepNumbers(focus, rows), [focus, rows])
+  const focusKey = focusSteps.join(',')
+  const scrolledFor = useRef('')
+  useEffect(() => {
+    if (!focusKey || scrolledFor.current === `${location.key}:${focusKey}`) return
+    scrolledFor.current = `${location.key}:${focusKey}`
+    requestAnimationFrame(() => document.getElementById(`step-${focusSteps[0]}`)?.scrollIntoView({ block: 'center' }))
+  }, [focusKey, focusSteps, location.key])
+  const title = run?.procedures?.title || 'Procedure'
+  const refsFor = r => ({
+    focused: focusSteps.includes(r.step_no),
+    props: {
+      index: refIndex,
+      ctx: { chapter: procedureChapter(run?.procedures || {}, [r]) || runChapter, procedureId: run?.procedure_id },
+      from: `${title.length > 48 ? `${title.slice(0, 46)}…` : title}, step ${r.step_no}`,
+      selfRun: true,
+    },
+  })
+
   const phases = []
   for (const r of rows) {
     const last = phases[phases.length - 1]
@@ -224,7 +252,7 @@ export default function ProcedureRun() {
 
   return (
     <div className="page run-page">
-      <button className="btn-back" onClick={goBack}>← Back</button>
+      <button className="btn-back ref-back" onClick={goBack}>{refFrom && canGoBack() ? `← Back to ${refFrom}` : '← Back'}</button>
       <div className="page-header">
         <h2>{run.procedures?.title || 'Procedure'}</h2>
         {run.snags?.title && <p className="page-sub">Snag: {run.snags.title}</p>}
@@ -236,6 +264,13 @@ export default function ProcedureRun() {
       {sendingDirect && <div className="run-waiting">Sending…</div>}
       {waiting > 0 && <div className="run-waiting">⏳ {waiting} {waiting === 1 ? 'change' : 'changes'} waiting to send{failed.finish ? ` — finish not sent: ${failed.finish}` : ''}</div>}
       {actionError && <div className="form-error">{actionError}</div>}
+
+      {focus && focusSteps.length > 0 && (
+        <div className="ref-banner" role="status">
+          <span>Showing {describeFocus(focus)}{refFrom ? <> from <strong>{refFrom}</strong></> : null}</span>
+          {canGoBack() && <button className="row-btn" onClick={goBack}>← Back</button>}
+        </div>
+      )}
 
       <div className="run-progress">
         <div className="run-progress-bar"><div style={{ width: `${pct}%` }} /></div>
@@ -254,6 +289,7 @@ export default function ProcedureRun() {
               onSave={saveStep}
               finished={finished}
               busy={sendingDirect}
+              refs={refsFor(r)}
             />
           ))}
         </div>
