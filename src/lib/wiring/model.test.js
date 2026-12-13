@@ -1,0 +1,139 @@
+import { describe, expect, it } from 'vitest'
+import {
+  centreOn, clampView, decodeColour, decodeSize, fitHeight, hitTest, legendFor, linkedNets, locationsFor,
+  netAt, netForToken, netInfo, searchTokens, splitPin, toDiagram, trackAt, zoomAt,
+} from './model.js'
+
+// A made-up two-sheet strip (no real circuit): two wires joined by a boxed track link.
+const d = {
+  w: 200, h: 100,
+  tracks: { 1: 10, 2: 30, 3: 110, 4: 130 },
+  tokens: [
+    { t: 'X12', x: 20, y: 20, k: 'part', p: 0, big: true },
+    { t: 'T4z/2', x: 24, y: 50, k: 'pin', p: 0 },
+    { t: 'T4z/3', x: 44, y: 50, k: 'pin', p: 0 },
+    { t: 'br/gr', x: 14, y: 40, k: 'colour', p: 0 },
+    { t: '0,35', x: 14, y: 34, k: 'size', p: 0 },
+    { t: 'X12', x: 120, y: 20, k: 'part', p: 1, big: true },
+  ],
+  nets: [
+    { r: [[20, 25, 2.5, 60, 1]], labels: ['br/gr', '0,35', 'T4z/2'], ends: [{ at: '2' }, { at: 'T4z/2' }], splices: ['A9'] },
+    { r: [[120, 25, 2.5, 60, 1], [120, 85, 20, 0, 0]], labels: ['sw'], ends: [{ at: 'X12' }], splices: [] },
+    { r: [[40, 25, 2.5, 60, 1]], labels: ['T4z/3'], ends: [], splices: [] },
+  ],
+  refs: [
+    { x: 21, y: 92, to: 3, from: 1, mate: 1, net: 0 },
+    { x: 121, y: 92, to: 1, from: 3, mate: 0, net: 1 },
+  ],
+  legend: [
+    { title: 'a', items: [{ code: 'X12', desc: 'Test unit on sheet 1' }, { code: 'T4z', desc: '4-pin connector' }] },
+    { title: 'b', items: [{ code: 'X12', desc: 'Test unit on sheet 2' }] },
+  ],
+}
+
+describe('wiring codes', () => {
+  it('decodes VW wire colours and sizes', () => {
+    expect(decodeColour('br/gr')).toBe('brown with grey stripe')
+    expect(decodeColour('sw')).toBe('black')
+    expect(decodeColour('xx')).toBeNull()
+    expect(decodeColour('T11c')).toBeNull()
+    expect(decodeSize('0,35')).toBe('0.35 mm²')
+    expect(decodeSize('T121')).toBeNull()
+  })
+  it('splits connector pins', () => {
+    expect(splitPin('T11c/7')).toEqual({ connector: 'T11c', pin: '7' })
+    expect(splitPin('T121/34')).toEqual({ connector: 'T121', pin: '34' })
+    expect(splitPin('J687')).toBeNull()
+  })
+})
+
+describe('search', () => {
+  it('a connector finds all of its pins, exact matches first', () => {
+    expect(searchTokens(d, 't4z').map(h => h.t)).toEqual(['T4z/2', 'T4z/3'])
+    expect(searchTokens(d, 'X12').map(h => h.page)).toEqual([0, 1])
+    expect(searchTokens(d, 'T4z/3')[0].t).toBe('T4z/3')
+    expect(searchTokens(d, '')).toEqual([])
+  })
+  it('reports the track under each hit', () => {
+    expect(trackAt(d, 18)).toBe(1)
+    expect(searchTokens(d, 'X12')[1].track).toBe(3)
+  })
+  it('legend prefers the tapped sheet', () => {
+    expect(legendFor(d, 'X12', 1).desc).toBe('Test unit on sheet 2')
+    expect(legendFor(d, 'X12', 0).desc).toBe('Test unit on sheet 1')
+    expect(legendFor(d, 'Q1', 0)).toBeNull()
+  })
+})
+
+describe('wires', () => {
+  it('finds the wire under a tap and the wire a label belongs to', () => {
+    expect(netAt(d, 21, 60)).toBe(0)
+    expect(netAt(d, 80, 60)).toBe(-1)
+    expect(netForToken(d, d.tokens[3])).toBe(0)      // colour label beside wire 0
+    expect(netForToken(d, d.tokens[2])).toBe(2)      // pin label beside wire 2
+    expect(netForToken(d, d.tokens[0])).toBe(-1)     // a part is not a wire
+  })
+  it('follows boxed track links both ways', () => {
+    expect(linkedNets(d, 0).sort()).toEqual([0, 1])
+    expect(linkedNets(d, 1).sort()).toEqual([0, 1])
+    expect(linkedNets(d, 2)).toEqual([2])
+    expect(linkedNets(d, -1)).toEqual([])
+  })
+  it('summarises a wire', () => {
+    const i = netInfo(d, 0)
+    expect(i.colours).toEqual(['br/gr'])
+    expect(i.sizes).toEqual(['0,35'])
+    expect(i.pins).toEqual(['T4z/2'])
+    expect(i.splices).toEqual(['A9'])
+    expect(i.jumps).toEqual([{ from: 1, to: 3, mate: 1 }])
+  })
+  it('a tap prefers a track box, then text, then the wire', () => {
+    expect(hitTest(d, 21, 90, 6)).toEqual({ type: 'ref', ref: 0 })
+    expect(hitTest(d, 21, 60, 6)).toEqual({ type: 'net', net: 0 })
+    expect(hitTest(d, 26, 18, 6)).toEqual({ type: 'token', token: 0 })
+    expect(hitTest(d, 80, 5, 6)).toBeNull()
+  })
+})
+
+describe('pan and zoom', () => {
+  it('fits the strip height and keeps it in view', () => {
+    const v = fitHeight(d, 400, 200)
+    expect(v.s).toBe(2)
+    const c = clampView({ s: 100, tx: 0, ty: 0 }, d, 400, 200)
+    expect(c.s).toBe(14)
+  })
+  it('zooms about a fixed screen point', () => {
+    const v = { s: 2, tx: 10, ty: 20 }
+    const z = zoomAt(v, 2, 110, 120)
+    const before = toDiagram(v, 110, 120), after = toDiagram(z, 110, 120)
+    expect(after.x).toBeCloseTo(before.x)
+    expect(after.y).toBeCloseTo(before.y)
+  })
+  it('centres a diagram point', () => {
+    const v = centreOn(50, 40, 300, 200, 3)
+    const p = toDiagram(v, 150, 100)
+    expect(p.x).toBeCloseTo(50); expect(p.y).toBeCloseTo(40)
+  })
+})
+
+describe('fitting locations', () => {
+  const locs = {
+    codes: { T6n: [['806', 2, 0]], 12: [['801', 1, 0]] },
+    pages: [
+      { no: '806', title: 'Coupling stations', subs: [
+        { sub: 2, imgs: ['a.png'], items: [{ n: '10', title: 'Bulkhead station', codes: ['T6n'], goto: [5], notes: [] }] },
+        { sub: 5, imgs: ['b.png'], items: [] },
+      ] },
+      { no: '801', title: 'Earth points', subs: [{ sub: 1, imgs: ['c.png'], items: [{ n: '12', title: 'Earth point left', codes: ['12'], goto: [], notes: [] }] }] },
+    ],
+  }
+  it('gives the overview picture, item number and the detail page', () => {
+    const [e] = locationsFor('T6n', locs)
+    expect(e.item.n).toBe('10')
+    expect(e.overview).toEqual(['a.png'])
+    expect(e.details.map(s => s.sub)).toEqual([5])
+    expect(locationsFor('12', locs)[0].pageTitle).toBe('Earth points')
+    expect(locationsFor('T99', locs)).toEqual([])
+    expect(locationsFor('T6n', null)).toEqual([])
+  })
+})

@@ -25,6 +25,7 @@ const NAV_ITEMS = [
   { path: '/snags',       label: 'Snags',     short: 'Snags',    icon: 'snags', mobileTab: true },
   { path: '/dtc',         label: 'DTC Log',   short: 'DTC',      icon: 'dtc' },
   { path: '/known-faults', label: 'Known faults', short: 'Faults', icon: 'faults' },
+  { path: '/wiring',      label: 'Wiring',    short: 'Wiring',   icon: 'wiring' },
   { path: '/documents',   label: 'Documents', short: 'Docs',     icon: 'documents' },
   { path: '/analysis',    label: 'Analysis',  short: 'Stats',    icon: 'analysis' },
   { path: '/routes',      label: 'Routes',    short: 'Routes',   icon: 'routes' },
