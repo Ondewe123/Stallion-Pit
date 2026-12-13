@@ -42,6 +42,22 @@ export function trackAt(d, x) {
   return best
 }
 
+/** Nearest row letter (Mercedes WIS sheets have lettered rows down the side). */
+export function rowAt(d, y) {
+  let best = null, bd = Infinity
+  for (const [r, ry] of Object.entries(d?.rows || {})) {
+    const dd = Math.abs(ry - y)
+    if (dd < bd) { bd = dd; best = r }
+  }
+  return best
+}
+
+/** Where a point is on the sheet, in the manual's own words: WIS grid square "17K", or ElsaWin track + page. */
+export function placeLabel(d, x, y, page) {
+  if (d?.rows && Object.keys(d.rows).length) return `grid ${trackAt(d, x) ?? ''}${rowAt(d, y) ?? ''}`
+  return `track ${trackAt(d, x)} · page ${d?.no}/${d?.legend?.[page]?.pg ?? (page ?? 0) + 1}`
+}
+
 /** Search codes and pins: 'T11c' finds every T11c/n, 'J687' the control unit and its labels, '0,35' sizes. */
 // Everyday names mapped to the words VW uses in its legends.
 const NAME_SYNONYMS = [
@@ -155,8 +171,9 @@ export function netAt(d, x, y, tol = 3) {
 export function netForToken(d, tok) {
   if (!tok || !d) return -1
   if (tok.k === 'pin' || tok.k === 'colour' || tok.k === 'size') {
-    // labels sit just left of / beside the wire they describe
-    let best = -1, bd = 12
+    // labels sit just left of / beside the wire they describe; WIS writes sideways labels
+    // along the wire, sometimes past the end stroke, so allow a longer reach for those
+    let best = -1, bd = tok.r ? 26 : 12
     d.nets.forEach((n, i) => {
       if (!n.labels?.includes(tok.t)) return
       for (const r of n.r) {
