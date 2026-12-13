@@ -10,7 +10,7 @@ function jsonResponse(body, status) {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 }
 
-export default async function handler(request) {
+export async function POST(request) {
   if (request.method !== 'POST') return jsonResponse({ error: 'Method not allowed' }, 405)
   let body
   try { body = await request.json() } catch { return jsonResponse({ error: 'Invalid JSON body' }, 400) }
