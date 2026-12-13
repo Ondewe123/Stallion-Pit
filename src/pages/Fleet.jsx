@@ -9,6 +9,34 @@ import { useSubView } from '../lib/useSubView'
 
 const today = localToday
 const RENEWAL_BADGE = { overdue: 'badge-red', soon: 'badge-amber', ok: 'badge-green' }
+const SCANNER_BADGE = { works: 'badge-green', maybe: 'badge-amber', no: 'badge-red' }
+
+function ScannerSection({ scanner }) {
+  if (!scanner || typeof scanner !== 'object') return null
+  const rows = Array.isArray(scanner.rows) ? scanner.rows.filter(r => r && r.text) : []
+  if (!scanner.tool && !rows.length) return null
+  return (
+    <section className="vehicle-scanner" aria-label="Scanner">
+      <div className="vehicle-scanner-head">
+        <span className="vehicle-scanner-title">Scanner: {scanner.tool}</span>
+        {scanner.verdict_label && (
+          <span className={`badge ${SCANNER_BADGE[scanner.verdict] || ''}`}>{scanner.verdict_label}</span>
+        )}
+      </div>
+      {rows.map((r, i) => (
+        <div key={i} className="vehicle-scanner-row">
+          <div className="spec-label">{r.label}</div>
+          <div className="vehicle-scanner-text">{r.text}</div>
+        </div>
+      ))}
+      {(scanner.source || scanner.checked) && (
+        <div className="vehicle-scanner-source">
+          {[scanner.source, scanner.checked && `checked ${scanner.checked}`].filter(Boolean).join(' · ')}
+        </div>
+      )}
+    </section>
+  )
+}
 
 const EMPTY_FORM = {
   name: '', make: '', model: '', sub_model: '', year: '',
@@ -318,6 +346,7 @@ function VehicleDetail({ vehicle, onEdit, onBack }) {
           </div>
         ))}
       </div>
+      <ScannerSection scanner={vehicle.scanner_capabilities} />
       {optionCodes.length > 0 && (
         <div className="vehicle-option-summary">
           <div className="spec-label" style={{ marginBottom: 8 }}>Installed Option Codes</div>
