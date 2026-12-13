@@ -331,8 +331,10 @@ export default function Wiring() {
     const b = own.length ? partBox(d, h.i, own) : null
     if (b && size.w) {
       // Fit the part and the first stretch of each of its wires, with room around them.
-      const s = Math.min(size.w / (b.x1 - b.x0 + 90), size.h / (b.y1 - b.y0 + 110), 4)
-      setView(clampView(centreOn((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, size.w, size.h, Math.max(s, 1.6 * Math.max(size.h / d.h, 0.5))), d, size.w, size.h))
+      // Capped so a tall portrait screen (already drawn large at fit) isn't filled by one label.
+      const fit = size.h / d.h
+      const s = Math.min(size.w / (b.x1 - b.x0 + 90), size.h / (b.y1 - b.y0 + 110), 2.6)
+      setView(clampView(centreOn((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, size.w, size.h, Math.max(s, fit * 1.15)), d, size.w, size.h))
     } else focus(h.x + 6, h.y - 2, 2.6)
   }, [hits, d, size.w, size.h, focus, selectToken])
 
@@ -504,7 +506,7 @@ export default function Wiring() {
           ))}
         </select>
         <form className="wr-search" onSubmit={e => { e.preventDefault(); goToHit(hits.length ? (hitIdx + (sel ? 1 : 0)) % hits.length : 0) }}>
-          <input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Search a part or pin (throttle, J338, T11c/7), or tap the drawing" aria-label="Search the diagram" />
+          <input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Search part, pin or name" aria-label="Search the diagram" />
           {query && hits.length > 0 && <span className="wr-count">{hitIdx + 1}/{hits.length}</span>}
           <button type="submit" className="btn-secondary" disabled={!hits.length}>Next</button>
         </form>
