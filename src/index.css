@@ -1673,6 +1673,14 @@ a.row-btn { text-decoration: none; display: inline-flex; align-items: center; }
 .wr-canvas:active { cursor: grabbing; }
 .wr-loading { padding: 16px; color: #555; font-size: 13px; }
 .wr-lit { fill: #ff5a00; opacity: .78; }
+.wr-dim { fill: #fff; opacity: .55; pointer-events: none; }
+.wr-lit-c { opacity: .9; }
+.wr-ring { fill: none; stroke: #0a7cff; stroke-dasharray: 4 3; }
+.wr-wires { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.wr-wire { all: unset; box-sizing: border-box; width: 100%; display: flex; align-items: flex-start; gap: 8px; padding: 5px 6px; border-radius: 3px; cursor: pointer; font-size: 13px; line-height: 1.35; }
+.wr-wire:hover { background: var(--accent-soft); }
+.wr-wire:focus-visible { outline: 2px solid var(--accent); }
+.wr-swatch { flex: 0 0 auto; width: 14px; height: 14px; margin-top: 2px; border-radius: 2px; }
 .wr-hit { fill: none; stroke: #0a7cff; }
 .wr-hit-on { stroke: #ff5a00; fill: rgba(255, 90, 0, .12); }
 .wr-sel { fill: rgba(10, 124, 255, .14); stroke: #0a7cff; }

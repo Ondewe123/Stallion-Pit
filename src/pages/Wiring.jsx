@@ -4,7 +4,7 @@ import { useVehicle } from '../contexts/VehicleContext'
 import { useSubView } from '../lib/useSubView'
 import {
   centreOn, clampView, decodeColour, decodeSize, fitHeight, hitTest, legendFor, linkedNets, locationsFor,
-  netForToken, netInfo, netsBox, searchOtherDiagrams, searchTokens, splitPin, toDiagram, trackAt, zoomAt,
+  componentNets, partBox, netForToken, netInfo, netsBox, WIRE_COLOURS, searchOtherDiagrams, searchTokens, splitPin, toDiagram, trackAt, zoomAt,
 } from '../lib/wiring/model'
 import { getBlob, getJson, isMissing, isSaved, saveAllOffline, wiringPath } from '../lib/wiring/store'
 
@@ -140,6 +140,33 @@ function WireDetails({ d, nets, onPin, onJump, onShow }) {
   )
 }
 
+function PartWires({ d, code, groups, onPick, onShow }) {
+  return (
+    <div className="wr-detail">
+      <div className="wr-detail-head">Wires at {code} <span className="wr-muted">{groups.length}</span></div>
+      <ol className="wr-wires">
+        {groups.map((g, gi) => {
+          const infos = g.map(n => netInfo(d, n)).filter(Boolean)
+          const colours = [...new Set(infos.flatMap(i => i.colours))]
+          const ends = [...new Set(infos.flatMap(i => i.ends))]
+          const pins = [...new Set(infos.flatMap(i => i.pins))]
+          return (
+            <li key={gi}><button type="button" className="wr-wire" onClick={() => onPick(g)}>
+              <span className="wr-swatch" style={{ background: WIRE_COLOURS[gi % WIRE_COLOURS.length] }} />
+              <span>
+                <b>{colours.length ? colours.map(c => decodeColour(c) || c).join(' → ') : 'wire'}</b>
+                <span className="wr-muted"> {[...ends, ...pins.filter(p => !ends.includes(p))].join(' · ')}</span>
+              </span>
+            </button></li>
+          )
+        })}
+      </ol>
+      <div className="wr-actions"><button type="button" className="btn-secondary" onClick={onShow}>Show all these wires</button></div>
+      <p className="wr-note">Each wire that ends at this part has its own colour. Tap one for its full details.</p>
+    </div>
+  )
+}
+
 function LocationImage({ uid, vehicleId, name, alt }) {
   const [url, setUrl] = useState(null)
   const [failed, setFailed] = useState(false)
@@ -232,7 +259,20 @@ export default function Wiring() {
   const offline = (dRes.key === dKey && dRes.offline) || (idxRes.key === idxKey && idxRes.offline) || false
   const sel = pick.key === dKey ? pick.sel : null
   const nets = useMemo(() => (pick.key === dKey ? pick.nets : []), [pick, dKey])
-  const select = useCallback((s, n = []) => setPick({ key: dKey, sel: s, nets: n }), [dKey])
+  const groups = useMemo(() => (pick.key === dKey ? pick.groups || [] : []), [pick, dKey])
+  const select = useCallback((s, n = [], g = null) => setPick({ key: dKey, sel: s, nets: n, groups: g }), [dKey])
+  // A part lights every wire that ends at it, each in its own colour; a pin or label lights its one wire.
+  const selectToken = useCallback(ti => {
+    const t = d.tokens[ti]
+    const comp = t.k === 'part' ? componentNets(d, ti) : []
+    if (comp.length) {
+      const g = comp.map(n => linkedNets(d, n))
+      select({ kind: 'token', i: ti }, [...new Set(g.flat())], g)
+      return
+    }
+    const n = netForToken(d, t)
+    select({ kind: 'token', i: ti }, n >= 0 ? linkedNets(d, n) : [])
+  }, [d, select])
   const setQuery = q => { setQueryRaw(q); setHitIdx(0) }
   const chooseDiagram = n => { setNo(n); setHitIdx(0); localStorage.setItem('sp-wiring-diagram', n) }
 
@@ -251,8 +291,10 @@ export default function Wiring() {
   const fitted = useRef(null)
   useEffect(() => {
     if (!d || !size.w || !size.h) return
-    const key = `${d.no}:${Math.round(size.w / 50)}:${Math.round(size.h / 50)}`
-    if (fitted.current === key) return
+    // Only refit for a new diagram or a big width change. A height change (a phone or
+    // tablet keyboard opening or closing) keeps where you are, so a search result stays in view.
+    const key = `${d.no}:${Math.round(size.w / 120)}`
+    if (fitted.current === key) { setView(v => clampView(v, d, size.w, size.h)); return }
     fitted.current = key
     setView(clampView(fitHeight(d, size.w, size.h), d, size.w, size.h))
   }, [d, size.w, size.h])
@@ -276,10 +318,25 @@ export default function Wiring() {
     const h = hits[i]
     if (!h) return
     setHitIdx(i)
-    const n = netForToken(d, d.tokens[h.i])
-    select({ kind: 'token', i: h.i }, n >= 0 ? linkedNets(d, n) : [])
-    focus(h.x + 6, h.y - 2)
-  }, [hits, d, focus, select])
+    selectToken(h.i)
+    const own = h.k === 'part' ? componentNets(d, h.i) : []
+    const b = own.length ? partBox(d, h.i, own) : null
+    if (b && size.w) {
+      // Fit the part and the first stretch of each of its wires, with room around them.
+      const s = Math.min(size.w / (b.x1 - b.x0 + 90), size.h / (b.y1 - b.y0 + 110), 4)
+      setView(clampView(centreOn((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, size.w, size.h, Math.max(s, 1.6 * Math.max(size.h / d.h, 0.5))), d, size.w, size.h))
+    } else focus(h.x + 6, h.y - 2, 2.6)
+  }, [hits, d, size.w, size.h, focus, selectToken])
+
+  // Typing a search goes to the first match after a short pause.
+  const autoKey = useRef('')
+  useEffect(() => {
+    if (!d || !hits.length || query.trim().length < 2) return
+    const key = `${d.no}:${query}`
+    if (autoKey.current === key) return
+    const id = setTimeout(() => { autoKey.current = key; goToHit(0) }, 650)
+    return () => clearTimeout(id)
+  }, [d, hits, query, goToHit])
 
   const onTap = useCallback((x, y, tol) => {
     const hit = hitTest(d, x, y, tol)
@@ -293,13 +350,9 @@ export default function Wiring() {
       else if (d.tracks[r.to] != null) focus(d.tracks[r.to], d.h * 0.6)
       return
     }
-    if (hit.type === 'token') {
-      const n = netForToken(d, d.tokens[hit.token])
-      select({ kind: 'token', i: hit.token }, n >= 0 ? linkedNets(d, n) : [])
-      return
-    }
+    if (hit.type === 'token') { selectToken(hit.token); return }
     select({ kind: 'net' }, linkedNets(d, hit.net))
-  }, [d, focus, select])
+  }, [d, focus, select, selectToken])
 
   const searchFor = useCallback(code => { setQuery(code); setSub('map') }, [setSub])
 
@@ -318,19 +371,24 @@ export default function Wiring() {
     if (!d) return null
     const parts = []
     const sw = Math.max(0.6, 1.4 / view.s)
+    const colourOf = new Map()
+    groups.forEach((g, gi) => g.forEach(ni => { if (!colourOf.has(ni)) colourOf.set(ni, WIRE_COLOURS[gi % WIRE_COLOURS.length]) }))
+    if (groups.length) parts.push(<rect key="dim" className="wr-dim" x={0} y={0} width={d.w} height={d.h} />)
     nets.forEach(ni => d.nets[ni]?.r.forEach((r, k) => {
       const thin = !r[4]
-      parts.push(<rect key={`n${ni}-${k}`} className="wr-lit" x={r[0] - (thin ? 0.9 : 0.6)} y={r[1] - (thin ? 0.9 : 0.6)}
+      const c = colourOf.get(ni)
+      parts.push(<rect key={`n${ni}-${k}`} className={c ? 'wr-lit wr-lit-c' : 'wr-lit'} style={c ? { fill: c } : undefined} x={r[0] - (thin ? 0.9 : 0.6)} y={r[1] - (thin ? 0.9 : 0.6)}
         width={Math.max(r[2], 0) + (thin ? 1.8 : 1.2)} height={Math.max(r[3], 0) + (thin ? 1.8 : 1.2)} />)
     }))
     if (query) hits.slice(0, 120).forEach((h, k) => parts.push(
       <circle key={`h${k}`} className={k === hitIdx ? 'wr-hit wr-hit-on' : 'wr-hit'} cx={h.x + Math.min(h.t.length, 6) * 1.6} cy={h.y - 2} r={k === hitIdx ? 9 : 6} strokeWidth={sw} />))
     if (sel?.kind === 'token') {
       const t = d.tokens[sel.i]
+      if (t?.k === 'part') parts.push(<circle key="ring" className="wr-ring" cx={t.x + Math.min(t.t.length, 6) * 3} cy={t.y - 3} r={30} strokeWidth={Math.max(1.6, 3 / view.s)} />)
       if (t) parts.push(<rect key="sel" className="wr-sel" x={t.x - 1.5} y={t.y - (t.big ? 9 : 6.5)} width={Math.max(t.t.length, 2) * (t.big ? 6 : 3.6) + 3} height={t.big ? 11 : 8.5} strokeWidth={sw} />)
     }
     return parts
-  }, [d, nets, hits, hitIdx, sel, query, view.s])
+  }, [d, nets, groups, hits, hitIdx, sel, query, view.s])
 
   // ------------------------------------------------------------ panel content
   const selTok = sel?.kind === 'token' && d ? d.tokens[sel.i] : null
@@ -385,7 +443,8 @@ export default function Wiring() {
     : (
       <>
         {tokenPanel}
-        {nets.length > 0 && <WireDetails d={d} nets={nets} onPin={searchFor} onShow={() => focusNets(nets)} onJump={j => {
+        {groups.length > 0 && selTok && <PartWires d={d} code={selTok.t} groups={groups} onShow={() => focusNets(nets)} onPick={g => { select({ kind: 'net' }, g); focusNets(g) }} />}
+        {nets.length > 0 && !groups.length && <WireDetails d={d} nets={nets} onPin={searchFor} onShow={() => focusNets(nets)} onJump={j => {
           const m = j.mate != null ? d.refs[j.mate] : null
           if (m) focus(m.x, m.y - 30)
           else if (d.tracks[j.to] != null) focus(d.tracks[j.to], d.h * 0.6)
@@ -422,14 +481,14 @@ export default function Wiring() {
       </>
     )
 
-  const groups = [...new Set(index.diagrams.map(x => x.group))]
+  const diagramGroups = [...new Set(index.diagrams.map(x => x.group))]
 
   return (
     <div className="page wr-page">
       {header}
       <div className="wr-toolbar">
         <select value={meta?.no || ''} onChange={e => chooseDiagram(e.target.value)} aria-label="Diagram">
-          {groups.map(g => (
+          {diagramGroups.map(g => (
             <optgroup key={g} label={g}>
               {index.diagrams.filter(x => x.group === g).map(x => <option key={x.no} value={x.no}>No. {x.no} · {x.label}</option>)}
             </optgroup>

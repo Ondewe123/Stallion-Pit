@@ -227,6 +227,63 @@ export function netInfo(d, ni) {
   }
 }
 
+const ownerCache = new WeakMap()
+const partCentre = t => [t.x + Math.min(t.t.length, 6) * 3, t.y - 3]
+
+/** For each part label, the coloured wires whose drawn end is closer to it than to any other part. */
+function wireOwners(d, radius) {
+  const hit = ownerCache.get(d)
+  if (hit && hit.radius === radius) return hit.map
+  const parts = []
+  d.tokens.forEach((t, i) => { if (t.k === 'part' && !/^T\d/.test(t.t)) parts.push([i, ...partCentre(t)]) })
+  const map = new Map()
+  d.nets.forEach((n, ni) => {
+    if (!(n.labels || []).some(l => decodeColour(l))) return
+    for (const e of n.ends || []) {
+      if (e.x == null || /^T\d/.test(e.at || '')) continue
+      let best = -1, bd = radius
+      for (const [pi, px, py] of parts) {
+        const dd = Math.hypot(e.x - px, e.y - py)
+        if (dd < bd) { bd = dd; best = pi }
+      }
+      if (best < 0) continue
+      if (!map.has(best)) map.set(best, new Set())
+      map.get(best).add(ni)
+    }
+  })
+  ownerCache.set(d, { radius, map })
+  return map
+}
+
+/** Wires that end at a part (its own pins), left to right. */
+export function componentNets(d, ti, radius = 60) {
+  if (!d?.tokens?.[ti]) return []
+  const own = wireOwners(d, radius).get(ti)
+  if (!own) return []
+  const minX = ni => Math.min(...d.nets[ni].r.map(r => r[0]))
+  return [...own].sort((a, b) => minX(a) - minX(b))
+}
+
+/** Box around a part's label and the ends of its own wires, for zooming to the part. */
+export function partBox(d, ti, nets, near = 100) {
+  const t = d?.tokens?.[ti]
+  if (!t) return null
+  const [cx, cy] = partCentre(t)
+  let x0 = t.x, y0 = t.y - 10, x1 = t.x + t.t.length * 6, y1 = t.y + 2
+  const add = (x, y) => {
+    if (Math.hypot(x - cx, y - cy) > near) return
+    x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y)
+  }
+  for (const ni of nets || []) {
+    for (const e of d.nets[ni]?.ends || []) if (e.x != null) add(e.x, e.y)
+    for (const r of d.nets[ni]?.r || []) { add(r[0], r[1]); add(r[0] + r[2], r[1] + r[3]) }
+  }
+  return { x0, y0, x1, y1 }
+}
+
+/** Distinct colours for wires lit at the same time (readable on the white sheet). */
+export const WIRE_COLOURS = ['#ff5a00', '#0a7cff', '#12a150', '#d1189b', '#8a5cf6', '#c99700', '#00a3b4', '#e11d48']
+
 /** Bounding box of a set of nets (for zooming to a whole wire). */
 export function netsBox(d, nets) {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
