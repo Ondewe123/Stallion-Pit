@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   centreOn, clampView, decodeColour, decodeSize, fitHeight, hitTest, legendFor, linkedNets, locationsFor,
-  netAt, netForToken, netInfo, searchTokens, splitPin, toDiagram, trackAt, zoomAt,
+  netAt, netForToken, netInfo, searchNames, searchOtherDiagrams, searchTokens, splitPin, toDiagram, trackAt, zoomAt,
 } from './model.js'
 
 // A made-up two-sheet strip (no real circuit): two wires joined by a boxed track link.
@@ -135,5 +135,30 @@ describe('fitting locations', () => {
     expect(locationsFor('12', locs)[0].pageTitle).toBe('Earth points')
     expect(locationsFor('T99', locs)).toEqual([])
     expect(locationsFor('T6n', null)).toEqual([])
+  })
+})
+
+describe('search by name', () => {
+  it('finds parts by words in their legend name', () => {
+    expect(searchNames(d, 'test unit').map(n => n.code)).toEqual(['X12'])
+    expect(searchNames(d, 'connector').map(n => n.code)).toEqual(['T4z'])
+    expect(searchNames(d, 'unit missing')).toEqual([])
+    const hits = searchTokens(d, 'test unit')
+    expect(hits.map(h => h.t)).toEqual(['X12', 'X12'])
+    expect(hits[0].name).toBe('Test unit on sheet 1')
+  })
+  it('maps everyday names to legend words', () => {
+    const dd = { ...d, legend: [{ items: [{ code: 'J9', desc: 'Throttle valve module' }, { code: 'G9', desc: 'Lambda probe' }] }] }
+    expect(searchNames(dd, 'throttle body').map(n => n.code)).toEqual(['J9'])
+    expect(searchNames(dd, 'O2 sensor').map(n => n.code)).toEqual(['G9'])
+  })
+  it('lists other diagrams that have the part', () => {
+    const index = { diagrams: [
+      { no: '1', label: 'Engine', names: [['B', 'Starter']] },
+      { no: '2', label: 'Basic', names: [['H1', 'Horn or dual tone horn'], ['B', 'Starter']] },
+    ] }
+    expect(searchOtherDiagrams(index, 'horn', '1').map(g => g.no)).toEqual(['2'])
+    expect(searchOtherDiagrams(index, 'starter', '1').map(g => g.no)).toEqual(['2'])
+    expect(searchOtherDiagrams(index, 'H1', '1')[0].found).toEqual([['H1', 'Horn or dual tone horn']])
   })
 })

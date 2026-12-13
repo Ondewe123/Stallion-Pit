@@ -4,7 +4,7 @@ import { useVehicle } from '../contexts/VehicleContext'
 import { useSubView } from '../lib/useSubView'
 import {
   centreOn, clampView, decodeColour, decodeSize, fitHeight, hitTest, legendFor, linkedNets, locationsFor,
-  netForToken, netInfo, netsBox, searchTokens, splitPin, toDiagram, trackAt, zoomAt,
+  netForToken, netInfo, netsBox, searchOtherDiagrams, searchTokens, splitPin, toDiagram, trackAt, zoomAt,
 } from '../lib/wiring/model'
 import { getBlob, getJson, isMissing, isSaved, saveAllOffline, wiringPath } from '../lib/wiring/store'
 
@@ -258,6 +258,7 @@ export default function Wiring() {
   }, [d, size.w, size.h])
 
   const hits = useMemo(() => (d ? searchTokens(d, query) : []), [d, query])
+  const elsewhere = useMemo(() => (query.trim().length >= 2 ? searchOtherDiagrams(index, query, meta?.no) : []), [index, query, meta?.no])
 
   const focus = useCallback((x, y, minScale = 2.2) => {
     if (!d || !size.w) return
@@ -396,15 +397,26 @@ export default function Wiring() {
             <ol>
               {hits.slice(0, 60).map((h, i) => (
                 <li key={h.i}><button type="button" className={i === hitIdx ? 'wr-result on' : 'wr-result'} onClick={() => goToHit(i)}>
-                  <b>{h.t}</b><span className="wr-muted">track {h.track} · page {d.legend?.[h.page]?.pg ?? h.page + 1}</span>
+                  <b>{h.t}{h.name && <span className="wr-name"> {h.name}</span>}</b><span className="wr-muted">track {h.track} · page {d.legend?.[h.page]?.pg ?? h.page + 1}</span>
                 </button></li>
               ))}
             </ol>
+            {elsewhere.length > 0 && (
+              <div className="wr-elsewhere">
+                <div className="wr-k">Also on</div>
+                {elsewhere.map(g => (
+                  <div key={g.no}>
+                    <button type="button" className="wr-chip" onClick={() => chooseDiagram(g.no)}>No. {g.no} · {g.label}</button>
+                    <p className="wr-note">{g.found.map(([c, desc]) => `${c} ${desc}`).join(' · ')}{g.more ? ` · +${g.more} more` : ''}</p>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
         {!sel && nets.length === 0 && !query && (
           <div className="wr-detail wr-help">
-            <p><b>Search</b> a part or pin (J687, T11c, T121/34). <b>Tap a wire</b> to light it up end to end, across sheets. <b>Tap a code</b> for its name and where it is. Boxed numbers jump to the track they name.</p>
+            <p><b>Search</b> a part by name or code (throttle, ignition coil, J687) or a pin (T11c, T121/34). <b>Tap a wire</b> to light it up end to end, across sheets. <b>Tap a code</b> for its name and where it is. Boxed numbers jump to the track they name.</p>
           </div>
         )}
       </>
@@ -424,7 +436,7 @@ export default function Wiring() {
           ))}
         </select>
         <form className="wr-search" onSubmit={e => { e.preventDefault(); goToHit(hits.length ? (hitIdx + (sel ? 1 : 0)) % hits.length : 0) }}>
-          <input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Search J687, T11c, T121/34…" aria-label="Search the diagram" />
+          <input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Search a part or pin: throttle, ignition coil, T11c…" aria-label="Search the diagram" />
           {query && hits.length > 0 && <span className="wr-count">{hitIdx + 1}/{hits.length}</span>}
           <button type="submit" className="btn-secondary" disabled={!hits.length}>Next</button>
         </form>

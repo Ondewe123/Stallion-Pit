@@ -43,6 +43,55 @@ export function trackAt(d, x) {
 }
 
 /** Search codes and pins: 'T11c' finds every T11c/n, 'J687' the control unit and its labels, '0,35' sizes. */
+// Everyday names mapped to the words VW uses in its legends.
+const NAME_SYNONYMS = [
+  [/\bthrottle body\b/g, 'throttle valve'],
+  [/\bmaf\b|\bmass air ?flow\b/g, 'air mass'],
+  [/\bo2 sensor\b|\boxygen sensor\b/g, 'lambda probe'],
+  [/\bcoolant temp(erature)? sensor\b/g, 'coolant temperature sender'],
+  [/\bpedal\b/g, 'accelerator'],
+  [/\becu\b|\becm\b/g, 'control unit'],
+  [/\bplug\b/g, 'connector'],
+  [/\bsensor\b/g, 'sen'],
+]
+
+function nameWords(query) {
+  let q = String(query || '').toLowerCase().trim()
+  for (const [re, to] of NAME_SYNONYMS) q = q.replace(re, to)
+  return q.split(/[^a-z0-9]+/).filter(w => w.length >= 2)
+}
+
+/** Legend items whose description holds every word of the query (word starts). */
+export function searchNames(d, query) {
+  const words = nameWords(query)
+  if (!d?.legend || !words.length || !/[a-z]{3}/i.test(query)) return []
+  const out = new Map()
+  d.legend.forEach((pg, page) => pg.items.forEach(it => {
+    const desc = ' ' + it.desc.toLowerCase().replace(/[^a-z0-9]+/g, ' ')
+    if (words.every(w => desc.includes(' ' + w)) && !out.has(it.code)) out.set(it.code, { code: it.code, desc: it.desc, page })
+  }))
+  return [...out.values()]
+}
+
+/** Name matches on the other diagrams, from index.json (names: [[code, desc]]). */
+export function searchOtherDiagrams(index, query, currentNo) {
+  const words = nameWords(query)
+  if (!index?.diagrams || !words.length) return []
+  const q = norm(query)
+  const out = []
+  for (const dg of index.diagrams) {
+    if (dg.no === currentNo || !dg.names) continue
+    const found = dg.names.filter(([code, desc]) => {
+      if (norm(code) === q) return true
+      if (!/[a-z]{3}/i.test(query)) return false
+      const t = ' ' + desc.toLowerCase().replace(/[^a-z0-9]+/g, ' ')
+      return words.every(w => t.includes(' ' + w))
+    })
+    if (found.length) out.push({ no: dg.no, label: dg.label, found: found.slice(0, 6), more: Math.max(0, found.length - 6) })
+  }
+  return out
+}
+
 export function searchTokens(d, query, limit = 200) {
   const q = norm(query)
   if (!q || !d) return []
@@ -58,6 +107,17 @@ export function searchTokens(d, query, limit = 200) {
     if (score === null) return
     hits.push({ i, t: t.t, k: t.k, x: t.x, y: t.y, page: t.p, track: trackAt(d, t.x), score })
   })
+  // Search by name: "throttle", "ignition coil", "brake light switch".
+  const names = searchNames(d, query)
+  if (names.length) {
+    const byCode = new Map(names.map(n => [n.code, n]))
+    const seen = new Set(hits.map(h => h.i))
+    d.tokens.forEach((t, i) => {
+      const n = byCode.get(t.t)
+      if (!n || seen.has(i)) return
+      hits.push({ i, t: t.t, k: t.k, x: t.x, y: t.y, page: t.p, track: trackAt(d, t.x), score: 4, name: n.desc })
+    })
+  }
   hits.sort((a, b) => a.score - b.score || (rank[a.k] ?? 9) - (rank[b.k] ?? 9) || a.x - b.x || a.y - b.y)
   return hits.slice(0, limit)
 }
