@@ -289,14 +289,23 @@ export default function Wiring() {
 
   // fit the strip's height when a diagram arrives or the window changes size a lot
   const fitted = useRef(null)
+  const lastSize = useRef(null)
   useEffect(() => {
     if (!d || !size.w || !size.h) return
-    // Only refit for a new diagram or a big width change. A height change (a phone or
-    // tablet keyboard opening or closing) keeps where you are, so a search result stays in view.
-    const key = `${d.no}:${Math.round(size.w / 120)}`
-    if (fitted.current === key) { setView(v => clampView(v, d, size.w, size.h)); return }
-    fitted.current = key
-    setView(clampView(fitHeight(d, size.w, size.h), d, size.w, size.h))
+    const prev = lastSize.current
+    lastSize.current = { w: size.w, h: size.h }
+    // Fit the strip only for a new diagram. Any resize after that (a keyboard opening,
+    // a tablet turning) keeps the same spot in the middle of the view, so a found part stays put.
+    if (fitted.current !== d.no) {
+      fitted.current = d.no
+      setView(clampView(fitHeight(d, size.w, size.h), d, size.w, size.h))
+      return
+    }
+    if (!prev) return
+    setView(v => {
+      const cx = (prev.w / 2 - v.tx) / v.s, cy = (prev.h / 2 - v.ty) / v.s
+      return clampView(centreOn(cx, cy, size.w, size.h, v.s), d, size.w, size.h)
+    })
   }, [d, size.w, size.h])
 
   const hits = useMemo(() => (d ? searchTokens(d, query) : []), [d, query])
