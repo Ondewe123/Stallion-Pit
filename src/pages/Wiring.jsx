@@ -294,15 +294,14 @@ export default function Wiring() {
     if (!d || !size.w || !size.h) return
     const prev = lastSize.current
     lastSize.current = { w: size.w, h: size.h }
-    // Fit the strip only for a new diagram. Any resize after that (a keyboard opening,
-    // a tablet turning) keeps the same spot in the middle of the view, so a found part stays put.
-    if (fitted.current !== d.no) {
-      fitted.current = d.no
-      setView(clampView(fitHeight(d, size.w, size.h), d, size.w, size.h))
-      return
-    }
-    if (!prev) return
+    const fresh = () => clampView(fitHeight(d, size.w, size.h), d, size.w, size.h)
+    // Fit the strip for a new diagram. After a resize (a keyboard opening, a tablet turning,
+    // the toolbar reflowing) keep the same spot in the middle of the view, unless the strip
+    // was still at its fitted size, in which case fit it to the new size.
+    if (fitted.current !== d.no || !prev) { fitted.current = d.no; setView(fresh()); return }
     setView(v => {
+      const wasFit = Math.abs(v.s - fitHeight(d, prev.w, prev.h).s) < 1e-6
+      if (wasFit) return fresh()
       const cx = (prev.w / 2 - v.tx) / v.s, cy = (prev.h / 2 - v.ty) / v.s
       return clampView(centreOn(cx, cy, size.w, size.h, v.s), d, size.w, size.h)
     })
@@ -435,7 +434,7 @@ export default function Wiring() {
       <div><h2>Wiring</h2><p className="page-sub">{activeVehicle.name} · VW current flow diagrams, joined sheet to sheet</p></div>
       {index && (
         <button type="button" className="btn-secondary wr-save" onClick={saveAll} disabled={saveState && !saveState.finished}>
-          {saveState && !saveState.finished ? `Saving ${saveState.done}/${saveState.total}…`
+          {saveState && !saveState.finished ? `${saveState.done}/${saveState.total}…`
             : savedHere ? 'Saved on this device ✓' : 'Save all for offline'}
         </button>
       )}
@@ -490,11 +489,12 @@ export default function Wiring() {
       </>
     )
 
+  const showPanel = !!d && (!!sel || nets.length > 0 || !!query.trim())
   const diagramGroups = [...new Set(index.diagrams.map(x => x.group))]
 
   return (
     <div className="page wr-page">
-      {header}
+      <h2 className="sr-only">Wiring</h2>
       <div className="wr-toolbar">
         <select value={meta?.no || ''} onChange={e => chooseDiagram(e.target.value)} aria-label="Diagram">
           {diagramGroups.map(g => (
@@ -504,7 +504,7 @@ export default function Wiring() {
           ))}
         </select>
         <form className="wr-search" onSubmit={e => { e.preventDefault(); goToHit(hits.length ? (hitIdx + (sel ? 1 : 0)) % hits.length : 0) }}>
-          <input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Search a part or pin: throttle, ignition coil, T11c…" aria-label="Search the diagram" />
+          <input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Search a part or pin (throttle, J338, T11c/7), or tap the drawing" aria-label="Search the diagram" />
           {query && hits.length > 0 && <span className="wr-count">{hitIdx + 1}/{hits.length}</span>}
           <button type="submit" className="btn-secondary" disabled={!hits.length}>Next</button>
         </form>
@@ -513,26 +513,25 @@ export default function Wiring() {
           <button type="button" className="btn-secondary" onClick={() => zoomBy(1.5)} aria-label="Zoom in">+</button>
           <button type="button" className="btn-secondary" onClick={fit}>Fit</button>
         </div>
+        {meta?.pair && diffs.length > 0 && (
+          <details className="wr-diff">
+            <summary title={`Pins whose wire colours differ from No. ${meta.pair}`}>≠ No. {meta.pair}<span className="wr-wide">: {diffs.length} pin{diffs.length === 1 ? '' : 's'}</span></summary>
+            {diffs.slice(0, 8).map(x => <button key={x.pin} type="button" className="wr-chip" title={`here ${x.here.join(', ')} · No. ${meta.pair}: ${x.other.join(', ')}`} onClick={() => searchFor(x.pin)}>{x.pin}</button>)}
+            {' '}Check your car’s build date, or go by wire colour.
+          </details>
+        )}
+        {offline && <span className="stamp">Offline copy</span>}
+        <button type="button" className="btn-secondary wr-save" onClick={saveAll} disabled={saveState && !saveState.finished} title="Keep every diagram and location picture on this device">
+          {saveState && !saveState.finished ? `${saveState.done}/${saveState.total}…` : savedHere ? 'Offline ✓' : '⤓ Offline'}
+        </button>
       </div>
-      {(offline || (meta && diffs.length > 0)) && (
-        <div className="wr-banners">
-          {offline && <span className="stamp">Offline copy</span>}
-          {meta?.pair && diffs.length > 0 && (
-            <details className="wr-diff" open={typeof window !== 'undefined' && window.innerWidth > 900}>
-              <summary>Differs from No. {meta.pair} at {diffs.length} pin{diffs.length === 1 ? '' : 's'}</summary>
-              {diffs.slice(0, 8).map(x => <button key={x.pin} type="button" className="wr-chip" title={`here ${x.here.join(', ')} · No. ${meta.pair}: ${x.other.join(', ')}`} onClick={() => searchFor(x.pin)}>{x.pin}</button>)}
-              {' '}Check your car’s build date, or go by wire colour.
-            </details>
-          )}
-        </div>
-      )}
-      <div className="wr-body">
+      <div className={showPanel ? 'wr-body' : 'wr-body wr-body-full'}>
         <div className="wr-stage" ref={wrapRef}>
           {dError && <div className="form-error">Couldn’t open this diagram: {dError}</div>}
           {!d && !dError && <div className="wr-loading">Loading No. {meta?.no}…</div>}
           {d && size.w > 0 && <Viewer d={d} view={view} setView={setView} size={size} overlay={overlay} onTap={onTap} />}
         </div>
-        <aside className="wr-panel">{d && panel}</aside>
+        {showPanel && <aside className="wr-panel">{panel}</aside>}
       </div>
     </div>
   )
