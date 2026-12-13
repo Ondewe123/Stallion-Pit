@@ -10,6 +10,9 @@ import { groupByChapter, loadPins, matchesQuery, pinnedOnTop, savePins, wisDocTy
 import '../styles/procedures.css'
 import { canGoBack, useSubView } from '../lib/useSubView'
 import RefText from '../components/RefText'
+import WisText from '../components/WisText'
+import ImageZoom from '../components/ImageZoom'
+import { isDuplicateCaution, isWisProcedure, jobDrawing, wisCaption } from '../lib/procedures/wisText'
 import { useRefIndex } from '../lib/useRefIndex'
 import { describeFocus, focusStepNumbers, missingRefs, parseProcedureViewKey, procedureChapter } from '../lib/manualRefs'
 
@@ -40,24 +43,52 @@ function SourceBadges({ sources }) {
 }
 
 // Manual figure for a step. The bucket is private, so we ask for a short-lived signed URL.
-function StepImage({ path, caption }) {
-  const [url, setUrl] = useState(null)
-  const [failed, setFailed] = useState(false)
+// Signed URL for a private manual picture (null while loading, false if it failed).
+function useStepImageUrl(path) {
+  const [state, setState] = useState({ path: null, url: null })
   useEffect(() => {
+    if (!path) return undefined
     let live = true
     getStepImageUrl(path).then(({ data, error }) => {
-      if (!live) return
-      if (error || !data?.signedUrl) setFailed(true); else setUrl(data.signedUrl)
+      if (live) setState({ path, url: error || !data?.signedUrl ? false : data.signedUrl })
     })
     return () => { live = false }
   }, [path])
-  if (failed) return <div className="proc-source">Picture could not be loaded.</div>
+  return state.path === path ? state.url : null
+}
+
+function StepImage({ path, caption, label }) {
+  const url = useStepImageUrl(path)
+  const [zoomed, setZoomed] = useState(false)
+  const text = label ?? caption
+  if (url === false) return <div className="proc-source">Picture could not be loaded.</div>
   if (!url) return <div className="proc-source">Loading picture…</div>
   return (
     <figure className="proc-figure">
-      <a href={url} target="_blank" rel="noreferrer"><img src={url} alt={caption || 'Manual figure'} loading="lazy" /></a>
-      {caption && <figcaption className="proc-source">{caption}</figcaption>}
+      <button type="button" className="proc-figure-btn" onClick={() => setZoomed(true)} title="Open full screen">
+        <img src={url} alt={text || 'Manual figure'} loading="lazy" />
+      </button>
+      {text && <figcaption className="proc-source" title={caption && caption !== text ? caption : undefined}>{text}</figcaption>}
+      {zoomed && <ImageZoom src={url} alt={text} caption={text} onClose={() => setZoomed(false)} />}
     </figure>
+  )
+}
+
+// WIS repair pages: the job's exploded drawing stays in view (small, at the top of the steps)
+// so the item numbers in later steps can be found. Tap opens it full screen.
+function PinnedDrawing({ drawing }) {
+  const url = useStepImageUrl(drawing.path)
+  const [zoomed, setZoomed] = useState(false)
+  if (!url) return null
+  const label = wisCaption(drawing.caption, { jobDrawing: true })
+  return (
+    <>
+      <button type="button" className="wis-pin" onClick={() => setZoomed(true)} title="Open the job drawing full screen">
+        <img src={url} alt="Job drawing" />
+        <span className="wis-pin-text"><strong>Job drawing</strong>Item numbers in the steps, like (35), are on this drawing. Tap to enlarge.</span>
+      </button>
+      {zoomed && <ImageZoom src={url} alt="Job drawing" caption={label} onClose={() => setZoomed(false)} />}
+    </>
   )
 }
 
@@ -164,6 +195,8 @@ function ProcedureDetail({ id, focus, refFrom, snagContext, onBack, onUse, onCha
   if (!proc) return <div className="placeholder-card"><p>Loading…</p></div>
 
   const sourceById = Object.fromEntries((proc.sources || []).map(s => [s.ref, s]))
+  const wis = isWisProcedure(proc)
+  const drawing = jobDrawing(proc)
   const focusSet = new Set(focusSteps)
   const fromLabel = (s) => `${proc.title.length > 48 ? `${proc.title.slice(0, 46)}…` : proc.title}${s ? `, step ${s.step_no}` : ''}`
   const stepCtx = (s, isSource = false) => ({ chapter: procedureChapter(proc, [s]) || chapter, procedureId: proc.id, isSource })
@@ -286,6 +319,8 @@ function ProcedureDetail({ id, focus, refFrom, snagContext, onBack, onUse, onCha
         </div>
       )}
 
+      {drawing && <PinnedDrawing drawing={drawing} />}
+
       {phases.map(group => (
         <div key={`${group.phase}-${group.steps[0].step_no}`} className="card proc-block">
           <div className="form-section-title">{group.phase}</div>
@@ -302,9 +337,12 @@ function ProcedureDetail({ id, focus, refFrom, snagContext, onBack, onUse, onCha
                 ) : (
                   <>
                     {s.branch_note && <RefText as="div" className="proc-branch" text={s.branch_note} index={index} ctx={stepCtx(s)} from={fromLabel(s)} />}
-                    <RefText as="div" text={s.text} index={index} ctx={stepCtx(s)} from={fromLabel(s)} />
-                    {s.caution && <div className="proc-caution">⚠ <RefText text={s.caution} index={index} ctx={stepCtx(s)} from={fromLabel(s)} /></div>}
-                    {s.image_path && <StepImage path={s.image_path} caption={s.image_caption} />}
+                    {wis
+                      ? <WisText text={s.text} index={index} ctx={stepCtx(s)} from={fromLabel(s)} />
+                      : <RefText as="div" text={s.text} index={index} ctx={stepCtx(s)} from={fromLabel(s)} />}
+                    {s.caution && !(wis && isDuplicateCaution(s.caution, s.text)) && <div className="proc-caution">⚠ <RefText text={s.caution} index={index} ctx={stepCtx(s)} from={fromLabel(s)} /></div>}
+                    {s.image_path && <StepImage path={s.image_path} caption={s.image_caption}
+                      label={wis ? wisCaption(s.image_caption, { jobDrawing: drawing?.stepNo === s.step_no }) : undefined} />}
                     <div className="proc-meta">
                       {s.torque_nm != null && <span className="proc-torque">{Number(s.torque_nm)} Nm{s.torque_item ? ` · ${s.torque_item}` : ''}</span>}
                       {s.verify && <span className="badge badge-amber">verify</span>}

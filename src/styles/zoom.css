@@ -1,0 +1,8 @@
+.zoom-overlay { position: fixed; inset: 0; z-index: 1000; display: flex; flex-direction: column; background: #0c0c0c; }
+.zoom-bar { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: var(--surface); border-bottom: 1px solid var(--border); }
+.zoom-bar .row-btn { min-width: 40px; min-height: 36px; font-size: 16px; }
+.zoom-level { min-width: 48px; text-align: center; font: 500 12px var(--font-mono); color: var(--text-muted); }
+.zoom-caption { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--text-muted); }
+.zoom-close { margin-left: auto; }
+.zoom-box { flex: 1; overflow: auto; -webkit-overflow-scrolling: touch; touch-action: pan-x pan-y pinch-zoom; cursor: grab; }
+.zoom-box img { display: block; max-width: none; height: auto; margin: 0 auto; background: #fff; user-select: none; }

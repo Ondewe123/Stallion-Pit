@@ -9,7 +9,7 @@ const cache = new Map()
 
 async function loadIndex(vehicleId) {
   const [procs, cat] = await Promise.all([
-    fetchAllRows(() => supabase.from('procedures').select('id, title, sources').eq('vehicle_id', vehicleId).order('title').order('id')),
+    fetchAllRows(() => supabase.from('procedures').select('id, title, sources, external_key').eq('vehicle_id', vehicleId).order('title').order('id')),
     supabase.from('ipc_catalogs').select('id').eq('vehicle_id', vehicleId).maybeSingle(),
   ])
   if (procs.error) throw procs.error
