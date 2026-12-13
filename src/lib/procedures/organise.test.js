@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { chapterLabel, chapterOf, groupByChapter, loadPins, matchesQuery, pinnedOnTop, savePins, OWN_KEY } from './organise'
+import { chapterLabel, chapterOf, groupByChapter, loadPins, matchesQuery, pinnedOnTop, savePins, wisDocType, OWN_KEY } from './organise'
 
 const haynes = [{ ref: 'HAYNES', kind: 'haynes' }]
 
@@ -76,5 +76,37 @@ describe('pins storage', () => {
     expect(loadPins('v2', storage)).toEqual([])
     store.set('sp.procedurePins.v3', '{bad')
     expect(loadPins('v3', storage)).toEqual([])
+  })
+})
+
+describe('Mercedes WIS grouping', () => {
+  const wis = (id, title, code) => ({ id, title, external_key: `mb-c180/wis/${code}${title.slice(0, 5)}-P-0001A` })
+  const list = [
+    wis('a', '42.10 Remove/install rear caliper', 'AR'),
+    wis('b', '42.10 Rear caliper, function', 'GF'),
+    wis('c', '07.52 Injection valves, test', 'AR'),
+    wis('d', '83.25 Blower test', 'DH'),
+    wis('e', '83.25 Blower diagnosis', 'AD'),
+    { id: 'h', title: '9.02 Hydraulic system - bleeding', sources: haynes },
+  ]
+  const names = { types: { AR: { name: 'Testing and repair work' }, AD: { name: 'Diagnosis' }, DH: { name: 'Diagnosis' } }, groups: { '42': 'Brakes', '42.10': 'Calipers' } }
+
+  it('reads the WIS type from the document number', () => {
+    expect(wisDocType(list[0])).toBe('AR')
+    expect(wisDocType({ external_key: 'polo/elsa/1' })).toBe(null)
+    expect(chapterOf(list[0])).toMatchObject({ manual: 'WIS', chapter: '42', section: '42.10', wisType: 'AR' })
+  })
+  it('groups WIS pages by type, then chapter, before other manuals', () => {
+    const groups = groupByChapter(list, names)
+    expect(groups.map(g => g.key)).toEqual(['WIS|Testing and repair work', 'WIS|Functions', 'WIS|Diagnosis', 'Haynes|9'])
+    const repair = groups[0]
+    expect(repair.chapters.map(c => c.label)).toEqual(['Chapter 07', '42 Brakes'])
+    expect(repair.chapters[1].items[0]).toMatchObject({ id: 'a', section: '42.10', subgroup: 'Calipers' })
+    expect(groups[2].items.map(p => p.id).sort()).toEqual(['d', 'e'])
+  })
+  it('falls back to short labels without the names file', () => {
+    const groups = groupByChapter(list)
+    expect(groups[0].label).toBe('Repair work')
+    expect(groups[0].chapters[1].label).toBe('Chapter 42')
   })
 })

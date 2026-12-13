@@ -4,9 +4,9 @@ import { useVehicle } from '../contexts/VehicleContext'
 import { normaliseVin, planImport } from '../lib/procedures/importPlan'
 import {
   addPartToSnag, applyImport, deleteProcedure, findByExternalKey, getProcedure, listProcedures,
-  getStepImageUrl, listVehiclesWithVin, loadIpcPartsForNumbers, setProcedureStatus, startRun, updateStep,
+  getStepImageUrl, getWisNames, listVehiclesWithVin, loadIpcPartsForNumbers, setProcedureStatus, startRun, updateStep,
 } from '../lib/procedures/api'
-import { groupByChapter, loadPins, matchesQuery, pinnedOnTop, savePins } from '../lib/procedures/organise'
+import { groupByChapter, loadPins, matchesQuery, pinnedOnTop, savePins, wisDocType } from '../lib/procedures/organise'
 import '../styles/procedures.css'
 import { canGoBack, useSubView } from '../lib/useSubView'
 import RefText from '../components/RefText'
@@ -354,6 +354,22 @@ function ProcedureRow({ p, pinned, onOpen, onTogglePin, onUse, busy, snagContext
   )
 }
 
+// A WIS page row, with its subgroup title as a small heading where a new subgroup starts.
+function WisRows({ p, prev, ...rest }) {
+  const first = !prev || prev.section !== p.section
+  return (
+    <>
+      {first && (
+        <li className="proc-subhead" aria-hidden={!p.subgroup}>
+          <span className="proc-row-sec">{p.section}</span>
+          <span>{p.subgroup || ''}</span>
+        </li>
+      )}
+      <ProcedureRow p={p} {...rest} />
+    </>
+  )
+}
+
 export default function Procedures() {
   const { activeVehicle } = useVehicle()
   const location = useLocation()
@@ -402,7 +418,16 @@ export default function Procedures() {
 
   const searching = query.trim().length > 0
   const shown = useMemo(() => procedures.filter(p => matchesQuery(p, query)), [procedures, query])
-  const chapters = useMemo(() => groupByChapter(shown), [shown])
+  // WIS's own names for its document types and chapters, only fetched for a car with WIS pages.
+  const hasWis = useMemo(() => procedures.some(p => wisDocType(p)), [procedures])
+  const [wisNames, setWisNames] = useState(null)
+  useEffect(() => {
+    if (!hasWis || wisNames) return
+    let live = true
+    getWisNames().then(n => { if (live && n) setWisNames(n) })
+    return () => { live = false }
+  }, [hasWis, wisNames])
+  const chapters = useMemo(() => groupByChapter(shown, wisNames), [shown, wisNames])
   const onTop = useMemo(() => (searching ? [] : pinnedOnTop(procedures, pins)), [procedures, pins, searching])
   const pinSet = useMemo(() => new Set(pins), [pins])
 
@@ -591,13 +616,37 @@ export default function Procedures() {
                     {toVerify > 0 && <span>{toVerify} with steps to verify</span>}
                   </span>
                 </button>
-                {open && (
+                {open && !g.chapters && (
                   <ul className="proc-rows">
                     {g.items.map(p => (
                       <ProcedureRow key={p.id} p={p} pinned={pinSet.has(p.id)} onOpen={setSelectedId} onTogglePin={togglePin}
                         onUse={startOnSnag} busy={busy} snagContext={snagContext} />
                     ))}
                   </ul>
+                )}
+                {open && g.chapters && (
+                  <div className="proc-subgroups">
+                    {g.chapters.map(c => {
+                      const cOpen = isOpen(c.key)
+                      return (
+                        <div key={c.key} className="proc-sub">
+                          <button className="proc-sub-head" aria-expanded={cOpen} onClick={() => toggleChapter(c.key)}>
+                            <span className={`proc-group-chev${cOpen ? ' open' : ''}`} aria-hidden="true">›</span>
+                            <span className="proc-sub-name">{c.label}</span>
+                            <span className="proc-group-count">{c.items.length}</span>
+                          </button>
+                          {cOpen && (
+                            <ul className="proc-rows">
+                              {c.items.map((p, i) => (
+                                <WisRows key={p.id} p={p} prev={c.items[i - 1]} pinned={pinSet.has(p.id)} onOpen={setSelectedId}
+                                  onTogglePin={togglePin} onUse={startOnSnag} busy={busy} snagContext={snagContext} />
+                              ))}
+                            </ul>
+                          )}
+                        </div>
+                      )
+                    })}
+                  </div>
                 )}
               </section>
             )

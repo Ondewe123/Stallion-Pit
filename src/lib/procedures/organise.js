@@ -28,6 +28,35 @@ const CHAPTER_NAMES = {
 
 export const OWN_KEY = 'own'
 
+// Mercedes WIS documents are imported with external_key ".../wis/AR42.10-P-0080AM": the two
+// letters are WIS's own document type (repair work, function, diagnosis ...). WIS's official
+// English names come from the private names file (see loadWisNames); these short labels are
+// only the fallback when that file can't be read, and set the order the types are listed in.
+const WIS_TYPES = [
+  ['AR', 'Repair work'], ['AP', 'Maintenance'], ['SM', 'Repair work'],
+  ['BA', 'Tightening torques'], ['BE', 'Test values'], ['BF', 'Filling capacities'], ['BT', 'Technical notes'],
+  ['GF', 'Functions'], ['AD', 'Diagnosis'], ['DH', 'Diagnosis'], ['PE', 'Wiring diagrams'],
+  ['WS', 'Special tools'], ['WF', 'Shop-made tools'],
+  ['EA', 'Installation and retrofit'], ['AZ', 'Installation and retrofit'], ['AN', 'Installation and retrofit'],
+  ['SI', 'Service information'], ['AH', 'Notes'],
+]
+const WIS_TYPE_RANK = new Map(WIS_TYPES.map(([code], i) => [code, i]))
+const WIS_FALLBACK = Object.fromEntries(WIS_TYPES)
+
+export function wisDocType(p) {
+  const m = String(p?.external_key || '').match(/\/wis\/([A-Za-z]{2})/)
+  return m ? m[1].toUpperCase() : null
+}
+
+// WIS's own name for a document type; names = { types: { AR: { name } }, groups: { '42': 'title' } }.
+export function wisTypeName(code, names) {
+  return names?.types?.[code]?.name || WIS_FALLBACK[code] || 'Other documents'
+}
+
+export function wisGroupTitle(number, names) {
+  return names?.groups?.[number] || ''
+}
+
 function isElsaWin(p) {
   return (p.sources || []).some(s => /^ELSA/i.test(s?.ref || ''))
 }
@@ -44,6 +73,9 @@ export function chapterOf(p) {
   let m = title.match(/^MR\s?307\s+(\d+[A-Z]?)\.(\d+)\s+(.*)$/i)
   if (m) return { manual: 'MR 307', chapter: m[1].toUpperCase(), section: `${m[1]}.${m[2]}`, rest: m[3] }
   m = title.match(/^(\d+[A-Z]?)\.(\d+)\s+(.*)$/)
+  if (m && wisDocType(p)) {
+    return { manual: 'WIS', chapter: m[1].toUpperCase(), section: `${m[1]}.${m[2]}`, rest: m[3], wisType: wisDocType(p) }
+  }
   if (m) {
     const manual = isElsaWin(p) ? 'ElsaWin' : isHaynes(p) ? 'Haynes' : 'Manual'
     return { manual, chapter: m[1].toUpperCase(), section: `${m[1]}.${m[2]}`, rest: m[3] }
@@ -84,10 +116,24 @@ export function matchesQuery(p, query) {
 
 // Returns [{ key, manual, label, items }] with job plans first, then each manual's chapters in order.
 // Each item is the procedure plus { section, shortTitle } for display.
-export function groupByChapter(procedures) {
+// Mercedes WIS pages are grouped the way WIS files them: first by document type (WIS's own
+// names when `wisNames` is given), then inside each type by chapter (g.chapters), and inside a
+// chapter each page carries its subgroup title (item.subgroup) for a sub-heading.
+export function groupByChapter(procedures, wisNames = null) {
   const groups = new Map()
   for (const p of procedures || []) {
     const c = chapterOf(p)
+    if (c.manual === 'WIS') {
+      const typeName = wisTypeName(c.wisType, wisNames)
+      const key = `WIS|${typeName}`
+      if (!groups.has(key)) {
+        groups.set(key, { key, manual: 'WIS', chapter: null, label: typeName, rank: WIS_TYPE_RANK.get(c.wisType) ?? 99, items: [] })
+      }
+      const g = groups.get(key)
+      g.rank = Math.min(g.rank, WIS_TYPE_RANK.get(c.wisType) ?? 99)
+      g.items.push({ ...p, section: c.section, shortTitle: c.rest, wisChapter: c.chapter, subgroup: wisGroupTitle(c.section, wisNames) })
+      continue
+    }
     const key = c.manual ? `${c.manual}|${c.chapter}` : OWN_KEY
     if (!groups.has(key)) {
       groups.set(key, {
@@ -102,15 +148,31 @@ export function groupByChapter(procedures) {
   }
   for (const g of groups.values()) {
     g.items.sort((a, b) => (a.section && b.section ? compareSection(a.section, b.section) : 0) || (a.title || '').localeCompare(b.title || ''))
+    if (g.manual === 'WIS') g.chapters = wisChapters(g, wisNames)
   }
+  const manualRank = m => (m === 'WIS' ? 0 : 1)
   return [...groups.values()].sort((a, b) => {
     if (a.key === OWN_KEY) return -1
     if (b.key === OWN_KEY) return 1
-    if (a.manual !== b.manual) return a.manual.localeCompare(b.manual)
+    if (a.manual !== b.manual) return manualRank(a.manual) - manualRank(b.manual) || a.manual.localeCompare(b.manual)
+    if (a.manual === 'WIS') return a.rank - b.rank || a.label.localeCompare(b.label)
     const [na, la] = chapterSortKey(a.chapter)
     const [nb, lb] = chapterSortKey(b.chapter)
     return na - nb || la.localeCompare(lb)
   })
+}
+
+// Chapters inside one WIS document type, in number order: [{ key, chapter, label, items }].
+function wisChapters(g, wisNames) {
+  const byChapter = new Map()
+  for (const p of g.items) {
+    if (!byChapter.has(p.wisChapter)) {
+      const title = wisGroupTitle(p.wisChapter, wisNames)
+      byChapter.set(p.wisChapter, { key: `${g.key}|${p.wisChapter}`, chapter: p.wisChapter, label: title ? `${p.wisChapter} ${title}` : `Chapter ${p.wisChapter}`, items: [] })
+    }
+    byChapter.get(p.wisChapter).items.push(p)
+  }
+  return [...byChapter.values()]
 }
 
 // Procedures that sit above the chapters: ones with an open run (started or planned), then pinned ones.
