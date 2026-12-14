@@ -1670,6 +1670,7 @@ a.row-btn { text-decoration: none; display: inline-flex; align-items: center; }
 .wr-diff summary { cursor: pointer; font-weight: 600; }
 .wr-diff[open] summary { margin-right: 4px; }
 .wr-diff { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 6px 8px; font-size: 13px; min-height: 36px; box-sizing: border-box; border: 1px solid var(--warning-border); background: var(--warning-soft); border-radius: 4px; color: var(--text); }
+.wr-note-pill p { margin: 0; flex-basis: 100%; max-width: 46ch; }
 .wr-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 10px; }
 .wr-stage { position: relative; min-height: 0; border: 1px solid var(--border-strong); border-radius: 4px; overflow: hidden; background: #f4f4f1; }
 .wr-canvas { display: block; width: 100%; height: 100%; touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; }

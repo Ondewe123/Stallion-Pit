@@ -528,6 +528,13 @@ export default function Wiring() {
             {' '}Check your car’s build date, or go by wire colour.
           </details>
         )}
+        {(index.note || meta?.why) && (
+          <details className="wr-diff wr-note-pill">
+            <summary title={index.note?.long || meta?.why}>⚠<span className="wr-wide"> {index.note?.short || 'May not fit'}</span></summary>
+            {index.note?.long && <p>{index.note.long}</p>}
+            {meta?.why && <p>This diagram is probably not on your car ({meta.why}).</p>}
+          </details>
+        )}
         {offline && <span className="stamp">Offline copy</span>}
         <button type="button" className="btn-secondary wr-save" onClick={saveAll} disabled={saveState && !saveState.finished} title="Keep every diagram and location picture on this device">
           {saveState && !saveState.finished ? `${saveState.done}/${saveState.total}…` : savedHere ? 'Offline ✓' : '⤓ Offline'}
