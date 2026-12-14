@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   centreOn, clampView, componentNets, decodeColour, decodeSize, fitHeight, hitTest, legendFor, linkedNets, locationsFor,
-  netAt, netForToken, netInfo, searchNames, searchOtherDiagrams, searchTokens, splitPin, toDiagram, trackAt, zoomAt,
+  netAt, netForToken, netInfo, searchNames, searchOtherDiagrams, searchTokens, splitPin, toDiagram, trackAt, zoomAt, placeLabel, rowAt,
 } from './model.js'
 
 // A made-up two-sheet strip (no real circuit): two wires joined by a boxed track link.
@@ -175,5 +175,16 @@ describe('part wires', () => {
       ],
     }
     expect(componentNets(dd, 0)).toEqual([0])
+  })
+})
+
+describe('Mercedes grid places', () => {
+  const mb = { no: '00.19-2000F', tracks: { 1: 10, 2: 30, 3: 50 }, rows: { A: 10, B: 40, C: 70 }, legend: [{ pg: '00.19-2000F', items: [] }] }
+  it('names the WIS grid square', () => {
+    expect(rowAt(mb, 44)).toBe('B')
+    expect(placeLabel(mb, 31, 68, 0)).toBe('grid 2C')
+  })
+  it('keeps track and page for ElsaWin sheets', () => {
+    expect(placeLabel({ no: 52, tracks: { 1: 10 }, legend: [{ pg: 3, items: [] }] }, 12, 5, 0)).toBe('track 1 · page 52/3')
   })
 })

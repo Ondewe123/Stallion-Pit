@@ -4,7 +4,7 @@ import { useVehicle } from '../contexts/VehicleContext'
 import { useSubView } from '../lib/useSubView'
 import {
   centreOn, clampView, decodeColour, decodeSize, fitHeight, hitTest, legendFor, linkedNets, locationsFor,
-  componentNets, partBox, netForToken, netInfo, netsBox, WIRE_COLOURS, searchOtherDiagrams, searchTokens, splitPin, trackAt, zoomAt,
+  componentNets, partBox, placeLabel, netForToken, netInfo, netsBox, WIRE_COLOURS, searchOtherDiagrams, searchTokens, splitPin, zoomAt,
 } from '../lib/wiring/model'
 import { getBlob, getJson, isMissing, isSaved, saveAllOffline, wiringPath } from '../lib/wiring/store'
 import { Viewer } from '../components/WiringViewer'
@@ -32,7 +32,7 @@ function WireDetails({ d, nets, onPin, onJump, onShow }) {
       {ends.length > 0 && <div className="wr-row"><span className="wr-k">Ends at</span><span>{ends.join(' · ')}</span></div>}
       {splices.length > 0 && <div className="wr-row"><span className="wr-k">Joins</span><span className="wr-chips">{splices.map(s => <button key={s} type="button" className="wr-chip" onClick={() => onPin(s)}>{s}</button>)}</span></div>}
       {jumps.length > 0 && <div className="wr-row"><span className="wr-k">Continues</span><span className="wr-chips">{jumps.map((j, i) => <button key={i} type="button" className="wr-chip" onClick={() => onJump(j)}>track {j.from} → {j.to}</button>)}</span></div>}
-      {tracks.length > 0 && <div className="wr-row"><span className="wr-k">Tracks</span><span>{Math.min(...tracks)}{Math.max(...tracks) !== Math.min(...tracks) ? `–${Math.max(...tracks)}` : ''}</span></div>}
+      {tracks.length > 0 && <div className="wr-row"><span className="wr-k">{d.rows ? 'Columns' : 'Tracks'}</span><span>{Math.min(...tracks)}{Math.max(...tracks) !== Math.min(...tracks) ? `–${Math.max(...tracks)}` : ''}</span></div>}
       <div className="wr-actions"><button type="button" className="btn-secondary" onClick={onShow}>Show whole wire</button></div>
       <p className="wr-note">Lit up from the drawing’s own lines and junction dots. Splices and earths named under “Joins” connect to other wires too: tap one to find them.</p>
     </div>
@@ -294,7 +294,12 @@ export default function Wiring() {
     if (sel?.kind === 'token') {
       const t = d.tokens[sel.i]
       if (t?.k === 'part') parts.push(<circle key="ring" className="wr-ring" cx={t.x + Math.min(t.t.length, 6) * 3} cy={t.y - 3} r={30} strokeWidth={Math.max(1.6, 3 / view.s)} />)
-      if (t) parts.push(<rect key="sel" className="wr-sel" x={t.x - 1.5} y={t.y - (t.big ? 9 : 6.5)} width={Math.max(t.t.length, 2) * (t.big ? 6 : 3.6) + 3} height={t.big ? 11 : 8.5} strokeWidth={sw} />)
+      if (t && t.r) {
+        // sideways label (Mercedes WIS): same box, turned about the label's centre
+        const w = Math.max(t.t.length, 2) * (t.big ? 6 : 3.6) + 3, h = t.big ? 11 : 8.5
+        const cx = t.x + 1.5 * Math.min(t.t.length, 6), cy = t.y - 2
+        parts.push(<rect key="sel" className="wr-sel" x={cx - w / 2} y={cy - h / 2} width={w} height={h} transform={`rotate(${-t.r} ${cx} ${cy})`} strokeWidth={sw} />)
+      } else if (t) parts.push(<rect key="sel" className="wr-sel" x={t.x - 1.5} y={t.y - (t.big ? 9 : 6.5)} width={Math.max(t.t.length, 2) * (t.big ? 6 : 3.6) + 3} height={t.big ? 11 : 8.5} strokeWidth={sw} />)
     }
     return parts
   }, [d, nets, groups, hits, hitIdx, sel, query, view.s])
@@ -308,9 +313,10 @@ export default function Wiring() {
     const where = locationsFor(code, locs)
     return (
       <div className="wr-detail">
-        <div className="wr-detail-head"><span className="wr-code">{selTok.t}</span><span className="wr-muted">track {trackAt(d, selTok.x)} · page {d.no}/{d.legend?.[selTok.p]?.pg ?? selTok.p + 1}</span></div>
+        <div className="wr-detail-head"><span className="wr-code">{selTok.t}</span><span className="wr-muted">{placeLabel(d, selTok.x + 1.5 * Math.min(selTok.t.length, 6), selTok.y - 2, selTok.p)}</span></div>
         {pin && <p>Pin <b>{pin.pin}</b> of connector <b>{pin.connector}</b>{leg ? `: ${leg.desc}` : ''}</p>}
         {!pin && leg && <p>{leg.desc}</p>}
+        {leg?.loc && d.rows && <p className="wr-muted">On this sheet at grid {leg.loc}</p>}
         {selTok.k === 'colour' && <p>Wire colour: <Colour code={selTok.t} /></p>}
         {selTok.k === 'size' && <p>Wire size {decodeSize(selTok.t)}</p>}
         {!leg && !pin && selTok.k !== 'colour' && selTok.k !== 'size' && <p className="wr-muted">Not in this sheet’s legend.</p>}
@@ -366,7 +372,7 @@ export default function Wiring() {
             <ol>
               {hits.slice(0, 60).map((h, i) => (
                 <li key={h.i}><button type="button" className={i === hitIdx ? 'wr-result on' : 'wr-result'} onClick={() => goToHit(i)}>
-                  <b>{h.t}{h.name && <span className="wr-name"> {h.name}</span>}</b><span className="wr-muted">track {h.track} · page {d.legend?.[h.page]?.pg ?? h.page + 1}</span>
+                  <b>{h.t}{h.name && <span className="wr-name"> {h.name}</span>}</b><span className="wr-muted">{placeLabel(d, h.x + 1.5 * Math.min(h.t.length, 6), h.y - 2, h.page)}</span>
                 </button></li>
               ))}
             </ol>
