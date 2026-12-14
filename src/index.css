@@ -1821,3 +1821,7 @@ a.row-btn { text-decoration: none; display: inline-flex; align-items: center; }
 @media (pointer: coarse) and (min-width: 700px) and (max-width: 1366px) and (min-height: 600px) and (prefers-reduced-motion: reduce) {
   .sidebar, .drawer-open .sidebar { transition: none; }
 }
+.wr-pins { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 6px; }
+.wr-pins caption { text-align: left; font-weight: 600; padding: 2px 0 4px; }
+.wr-pins th, .wr-pins td { border-bottom: 1px solid var(--border, #e2e2e2); padding: 3px 6px; text-align: left; vertical-align: top; }
+.wr-pins td:first-child { font-variant-numeric: tabular-nums; width: 3em; font-weight: 600; }
