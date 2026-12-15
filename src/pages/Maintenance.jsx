@@ -5,6 +5,7 @@ import { supabase } from '../lib/supabase'
 import { DUE_SOON_KM, DUE_SOON_DAYS, addMonths, evaluate, computeNextDue, byUrgency } from '../lib/calc/maintenance'
 import { localToday } from '../lib/dates'
 import { useSubView } from '../lib/useSubView'
+import ProcedureSchedule from '../components/ProcedureSchedule'
 
 const PRIORITY = { 1: { label: 'Critical', badge: 'badge-red' }, 2: { label: 'High', badge: 'badge-amber' }, 3: { label: 'Normal', badge: 'badge-gold' }, 4: { label: 'Low', badge: 'badge' } }
 const DIFF_BADGE = { Easy: 'badge-green', Moderate: 'badge-gold', Hard: 'badge-amber', Pro: 'badge-red' }
@@ -37,6 +38,7 @@ const dayText = (remDays) => remDays == null ? null
 
 const STATUS_META = {
   overdue: { badge: 'badge-red', label: 'Overdue' },
+  unanchored: { badge: 'badge', label: 'No due date or km' },
   soon: { badge: 'badge-amber', label: 'Due soon' },
   ok: { badge: 'badge-green', label: 'OK' },
 }
@@ -159,12 +161,18 @@ function MaintForm({ initial = EMPTY_FORM, onSave, onCancel, saving }) {
 
 export default function Maintenance() {
   const { activeVehicle } = useVehicle()
+  return <VehicleMaintenance key={activeVehicle?.id ?? 'no-car'} activeVehicle={activeVehicle} />
+}
+
+function VehicleMaintenance({ activeVehicle }) {
   const navigate = useNavigate()
   const [items, setItems] = useState([])
   const [currentOdo, setCurrentOdo] = useState(0)
   const [loading, setLoading] = useState(true)
   const [view, setView] = useSubView('list')
   const [selected, setSelected] = useState(null)
+  const [draft, setDraft] = useState(null)
+  const [scheduleReadFailed, setScheduleReadFailed] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState(null)
   const [listError, setListError] = useState(null) // list-view actions (delete / mark done)
@@ -173,7 +181,7 @@ export default function Maintenance() {
   const fetchData = useCallback(async () => {
     if (!activeVehicle) return
     setLoading(true)
-    const [{ data: rows }, { data: f }, { data: s }] = await Promise.all([
+    const [{ data: rows, error: scheduleError }, { data: f }, { data: s }] = await Promise.all([
       supabase.from('maintenance_schedules').select('*').eq('vehicle_id', activeVehicle.id)
         .order('next_due_odometer', { ascending: true, nullsFirst: false }),
       supabase.from('fuel_logs').select('odometer_km').eq('vehicle_id', activeVehicle.id)
@@ -182,6 +190,8 @@ export default function Maintenance() {
         .order('odometer_km', { ascending: false }).limit(1),
     ])
     setItems(rows || [])
+    setScheduleReadFailed(!!scheduleError)
+    if (scheduleError) setListError('Could not load the tracked maintenance schedule.')
     setCurrentOdo(Math.max(Number(f?.[0]?.odometer_km || 0), Number(s?.[0]?.odometer_km || 0)))
     setLoading(false)
   }, [activeVehicle])
@@ -230,6 +240,8 @@ export default function Maintenance() {
 
   const evaluated = items
     .map(it => ({ ...it, ...evaluate(it, currentOdo, { dueSoonKm: thr(it.warn_threshold_km), dueSoonDays: thr(it.warn_threshold_days) }) }))
+    .map(it => it.status === 'ok' && it.next_due_odometer == null && it.next_due_date == null
+      ? { ...it, status: 'unanchored' } : it)
     .sort(byUrgency)
   const overdueCount = evaluated.filter(e => e.status === 'overdue').length
   const soonCount = evaluated.filter(e => e.status === 'soon').length
@@ -248,7 +260,7 @@ export default function Maintenance() {
         <p className="page-sub">{activeVehicle.name} · {activeVehicle.year} {activeVehicle.make} {activeVehicle.model}</p>
       </div>
       {error && <div className="form-error">{error}</div>}
-      <MaintForm onSave={handleAdd} onCancel={() => setView('list')} saving={saving} />
+      <MaintForm initial={draft?.vehicleId === activeVehicle.id ? draft.form : EMPTY_FORM} onSave={handleAdd} onCancel={() => setView('list')} saving={saving} />
     </div>
   )
 
@@ -285,7 +297,7 @@ export default function Maintenance() {
         <div className="row-actions" style={{ flexWrap: 'wrap', justifyContent: 'flex-end' }}>
           <button className="row-btn" onClick={() => navigate('/templates')}>📋 Apply a template</button>
           <button className="btn-primary" style={{ width: 'auto', padding: '10px 24px' }}
-            onClick={() => setView('add')}>
+            onClick={() => { setDraft(null); setView('add') }}>
             + Add Item
           </button>
         </div>
@@ -312,9 +324,18 @@ export default function Maintenance() {
         </div>
       )}
 
+      <ProcedureSchedule key={activeVehicle.id} vehicle={activeVehicle} items={items}
+        loading={loading} trackerUnavailable={scheduleReadFailed} onTrack={rule => {
+          setDraft({ vehicleId: activeVehicle.id, form: {
+            ...EMPTY_FORM, item: rule.item, category: rule.category,
+            distance_interval_km: rule.km ?? '', time_interval_months: rule.months,
+            notes: `Source: ${rule.reference} · ${rule.source.title}`,
+          } })
+          setView('add')
+        }} />
       {loading ? (
         <div className="placeholder-card"><p>Loading...</p></div>
-      ) : items.length === 0 ? (
+      ) : scheduleReadFailed ? null : items.length === 0 ? (
         <div className="placeholder-card">
           <span>📅</span>
           <p>No schedule items yet — add a service interval</p>
