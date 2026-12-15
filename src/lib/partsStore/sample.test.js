@@ -30,3 +30,11 @@ it('has stable QR URLs independent of box name or shelf and rejects external log
   expect(scanPath('//other.example')).toBe('')
   expect(scanPath('/parts-store/../else')).toBe('')
 })
+
+it('keeps live trial stock empty and separate from existing preview stock', async () => {
+  const { initialStock, storageKey } = await import('./sample')
+  expect(initialStock(false)).toEqual({ boxes: [], parts: [], history: [], next: 1 })
+  expect(initialStock(true).boxes.length).toBe(3)
+  expect(storageKey('user-1', false)).not.toBe(storageKey('user-1', true))
+  expect(storageKey('user-1', false)).not.toBe(storageKey('user-2', false))
+})

@@ -1,6 +1,8 @@
 export const storePath = '/parts-store'
 export const scanPath = path => typeof path === 'string' && /^\/parts-store(?:\/[a-zA-Z0-9-]{1,64})?$/.test(path) ? path : ''
 export const boxLink = (origin,id) => new URL(`${storePath}/${encodeURIComponent(id)}`,origin).href
+export const initialStock = demo => demo ? sample() : { boxes: [], parts: [], history: [], next: 1 }
+export const storageKey = (userId, demo) => `stallion-parts-box-${demo ? 'demo' : 'trial'}-v1:${userId}`
 const clean = (v,n=120) => String(v ?? '').trim().slice(0,n)
 const qty = value => {
   const q=Number(value ?? 1)

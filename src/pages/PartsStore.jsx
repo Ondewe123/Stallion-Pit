@@ -2,12 +2,12 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import QRCode from 'qrcode'
 import { useAuth } from '../contexts/AuthContext'
-import { boxLink, findParts, sample, storePath, transact } from '../lib/partsStore/sample'
+import { boxLink, findParts, initialStock, storageKey, storePath, transact } from '../lib/partsStore/sample'
 import '../styles/parts-store.css'
 
 const fallback = 'Shelf not set'
 const kinds = { add: 'Added', take: 'Took out', move: 'Moved' }
-export const partsStorePreview = import.meta.env.DEV || __PARTS_STORE_PREVIEW__ ||
+const partsStorePreview = import.meta.env.DEV || __PARTS_STORE_PREVIEW__ ||
   /^stallion-pit-git-kitt-parts-[a-z0-9-]*\.vercel\.app$/.test(window.location.hostname)
 
 function read(key) {
@@ -15,7 +15,7 @@ function read(key) {
     const state = JSON.parse(localStorage.getItem(key))
     if (Array.isArray(state?.boxes) && Array.isArray(state.parts) && Array.isArray(state.history) && Number.isInteger(state.next)) return state
   } catch { /* missing or unavailable demo storage */ }
-  return sample()
+  return initialStock(partsStorePreview)
 }
 
 function Label({ box }) {
@@ -32,11 +32,11 @@ function Label({ box }) {
     <article className="store-sticker">
       <b>{box.code}</b><span>{box.name}</span>
       {image ? <img width="145" height="145" src={image} alt={`QR label for ${box.code}`}/> : <p>{error?'QR could not load. Use the box link.':'Preparing QR…'}</p>}
-      <small>STALLION PIT · SAMPLE LABEL</small>
+      <small>STALLION PIT · {partsStorePreview?'SAMPLE LABEL':'BROWSER TRIAL'}</small>
     </article>
     <div className="store-actions store-print-controls">
       <button type="button" className="row-btn" disabled={!image} onClick={()=>window.print()}>Print label</button>
-      {image && <a className="row-btn" href={image} download={`${box.code}-preview.svg`}>Save QR image</a>}
+      {image && <a className="row-btn" href={image} download={`${box.code}.svg`}>Save QR image</a>}
       <a href={url}>Open box link</a>
     </div>
   </section>
@@ -89,7 +89,7 @@ function ChangeForm({ edit, box, state, onSave, onCancel }) {
 }
 export default function PartsStore() {
   const {user}=useAuth()
-  return <Store key={user.id} storageKey={`stallion-parts-box-demo-v1:${user.id}`}/>
+  return <Store key={user.id} storageKey={storageKey(user.id, partsStorePreview)}/>
 }
 function Store({storageKey}) {
   const {boxId}=useParams()
@@ -122,15 +122,24 @@ function Store({storageKey}) {
     if(result){setProblem('');navigate(path(result.id))}
     else setProblem('Box code not found. Check the label and try again.')
   }
+  function exportStock() {
+    const contents = JSON.stringify({ ...state, version: 1, exportedAt: new Date().toISOString() }, null, 2)
+    const href = URL.createObjectURL(new Blob([contents], { type: 'application/json' }))
+    const link = document.createElement('a')
+    link.href = href
+    link.download = 'stallion-pit-parts-store-backup.json'
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(href), 1000)
+  }
   const boxName=id=>state.boxes.find(b=>b.id===id)?.code||id
   const history=state.history.filter(h=>!box||h.from===box.id||h.to===box.id)
   return <main className="page store-page">
     <header className="store-header">
-      <div><div className="store-eyebrow">STALLION PIT · PREVIEW</div><h1>{box ? box.code : 'Parts Store'}</h1>
+      <div><div className="store-eyebrow">STALLION PIT · {partsStorePreview?'PREVIEW':'BROWSER TRIAL'}</div><h1>{box ? box.code : 'Parts Store'}</h1>
       <p>{box ? `${box.name} · ${box.shelf||fallback}` : 'Find a box. Find the part.'}</p></div>
       <div className="store-actions">{boxId?<Link to={storePath} className="row-btn">All boxes</Link>:<button onClick={()=>open({kind:'box'})} className="btn-primary store-submit">New box</button>}</div>
     </header>
-    <p className="store-demo">Sample stock only. Changes save in this browser, not to Stallion Pit or other devices. Print sample labels for testing only.</p>
+    <p className="store-demo">{partsStorePreview?'Sample stock only. Changes save in this browser, not to Stallion Pit or other devices. Print sample labels for testing only.':'This trial saves box contents only in this browser. They do not sync to other devices, and clearing browser data removes them. Try one box first; export a copy before relying on it.'} {state.boxes.length>0&&!partsStorePreview&&<button type="button" className="row-btn" onClick={exportStock}>Export backup</button>}</p>
     {problem&&<p className="form-error" role="alert">{problem}</p>}
     {status&&<p role="status">{status}</p>}
     {edit&&<ChangeForm key={edit.kind+edit.part} edit={edit} box={box} state={state} onSave={save} onCancel={()=>{setEdit(null);setProblem('')}}/>}
@@ -142,12 +151,12 @@ function Store({storageKey}) {
       {query.trim() ? <section><h2>Search results</h2><div className="store-grid">
         {findParts(state,query).map(p=><Link key={p.id} className="card store-tile" to={path(p.box)}><strong>{p.name}</strong><span>{p.quantity} on hand · {p.boxDetails.code}</span><span>{p.boxDetails.shelf||fallback}{p.donor&&` · ${p.donor}`}</span></Link>)}
         {!findParts(state,query).length&&<p>No matching parts on hand.</p>}</div></section>
-      : <section><h2>Boxes</h2><div className="store-grid">
+      : <section><h2>Boxes</h2>{!state.boxes.length&&<p>No boxes yet. Create a box to print its QR label and start cataloguing.</p>}<div className="store-grid">
         {state.boxes.map(b=><Link key={b.id} className="card store-tile" to={path(b.id)}>
           <span className="store-eyebrow">{b.code}</span><strong>{b.name}</strong><span>{b.shelf||fallback} · {count(b.id)} on hand</span>
         </Link>)}</div></section>}
     </>}
-    {!!boxId&&!box&&<p>This box isn’t in this browser’s sample catalogue. Go back to All boxes. Demo boxes you add don’t sync to other devices.</p>}
+    {!!boxId&&!box&&<p>This box isn’t saved in this browser. Open the link on the browser where the box was created, or go back to All boxes.</p>}
     {box&&<>
       <div className="store-actions store-box-controls">
         <button className="btn-primary store-submit" onClick={()=>open({kind:'add'})}>Add part</button>
