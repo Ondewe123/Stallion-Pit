@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
-import { estimateUkToKenyaFreight, fetchAutodocOptionsForPart } from '../src/lib/priceOptions/autodoc.mjs'
+import { describeEmptyAutodocResult, estimateUkToKenyaFreight, fetchAutodocOptionsForPart } from '../src/lib/priceOptions/autodoc.mjs'
 
 const SUPABASE_URL = process.env.VITE_SUPABASE_URL
 const SUPABASE_ANON_KEY = process.env.VITE_SUPABASE_ANON_KEY
@@ -81,7 +81,13 @@ export default async function handler(request) {
   try {
     const result = await fetchAutodocOptionsForPart(link.ipc_parts)
     if (!result.options.length) {
-      return jsonResponse({ supplier: 'autodoc', searchedPartNumbers: result.searchedPartNumbers, snapshots: [] })
+      return jsonResponse({
+        supplier: 'autodoc',
+        searchedPartNumbers: result.searchedPartNumbers,
+        attempts: result.attempts || [],
+        message: describeEmptyAutodocResult(result.attempts || []),
+        snapshots: [],
+      })
     }
 
     const rows = result.options.map(option => {
