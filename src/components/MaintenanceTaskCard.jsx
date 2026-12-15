@@ -1,3 +1,4 @@
+import { Fragment } from 'react'
 import { Link } from 'react-router-dom'
 
 function ProcedureLink({ source }) {
@@ -7,12 +8,19 @@ function ProcedureLink({ source }) {
   ) : <span>{label} (not linked in this library)</span>
 }
 
-export default function MaintenanceTaskCard({ label, card }) {
-  if (!card) return label
+export default function MaintenanceTaskCard({ label, card, trackedItem }) {
+  const fields = [
+    ['Parts', trackedItem?.parts_needed],
+    ['Consumables', trackedItem?.consumables_needed],
+    ['Torque', trackedItem?.torque_spec],
+    ['Notes', trackedItem?.notes],
+  ].filter(([, value]) => value?.trim())
+  if (!card && !fields.length) return label
   return (
     <details className="maintenance-task-card">
       <summary>{label}</summary>
       <div className="maintenance-task-body">
+        {card && <>
         <strong>What to do</strong>
         <ul>{card.task.summary.map(line => <li key={line}>{line}</li>)}</ul>
         {card.references.length > 0 && <>
@@ -21,6 +29,12 @@ export default function MaintenanceTaskCard({ label, card }) {
         </>}
         <p><strong>Interval source:</strong> <ProcedureLink source={card.worksheet} /></p>
         <small>Check the applicable vehicle details and source before carrying out the work.</small>
+        </>}
+        {fields.length > 0 && <dl className="maintenance-tracked-specs">
+          {fields.map(([name, value]) => <Fragment key={name}>
+            <dt>{name}</dt><dd>{value}</dd>
+          </Fragment>)}
+        </dl>}
       </div>
     </details>
   )

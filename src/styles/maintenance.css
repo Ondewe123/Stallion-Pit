@@ -26,3 +26,6 @@
   .maintenance-pick-box { flex-basis: 44px; }
   .maintenance-pick-box label { min-height: 44px; }
 }
+.maintenance-tracked-specs { margin: 8px 0 0; }
+.maintenance-tracked-specs dt { margin-top: 6px; font-weight: 600; }
+.maintenance-tracked-specs dd { margin: 0; white-space: pre-wrap; }
