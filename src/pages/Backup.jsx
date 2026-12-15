@@ -1,163 +1,56 @@
-import { useState } from 'react'
-import { useAuth } from '../contexts/AuthContext'
-import { supabase } from '../lib/supabase'
-import {
-  BACKUP_TABLES, RESTORE_ORDER, DELETE_ORDER,
-  buildBackup, validateBackup, rowsForInsert, deferredUpdates, summarize,
-} from '../lib/backup'
+import {useState} from 'react'
+import {useAuth} from '../contexts/AuthContext'
+import {supabase} from '../lib/supabase'
+import {capture,checkSnapshot,tables} from '../lib/snapshot'
 
-const ZERO_UUID = '00000000-0000-0000-0000-000000000000'
-const CHUNK = 200
-const stamp = () => {
-  const d = new Date(); const p = n => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}`
-}
+export default function Backup(){
+  const {user}=useAuth()
+  const [busy,setBusy]=useState('')
+  const [error,setError]=useState('')
+  const [report,setReport]=useState(null)
+  const [unavailable,setUnavailable]=useState([])
 
-export default function Backup() {
-  const { user } = useAuth()
-  const [busy, setBusy] = useState(null)        // 'download' | 'restore' | null
-  const [step, setStep] = useState('')
-  const [error, setError] = useState(null)
-  const [counts, setCounts] = useState(null)    // last download summary
-  const [pending, setPending] = useState(null)  // { backup, summary, fileName } awaiting confirm
-  const [confirmText, setConfirmText] = useState('')
-  const [done, setDone] = useState(null)
-
-  const doDownload = async () => {
-    setBusy('download'); setError(null); setCounts(null)
-    const results = await Promise.all(BACKUP_TABLES.map(t => supabase.from(t).select('*')))
-    const dataByTable = {}
-    for (let i = 0; i < BACKUP_TABLES.length; i++) {
-      if (results[i].error) { setError(`Reading ${BACKUP_TABLES[i]}: ${results[i].error.message}`); setBusy(null); return }
-      dataByTable[BACKUP_TABLES[i]] = results[i].data || []
-    }
-    const backup = buildBackup(dataByTable, { exported_at: new Date().toISOString(), owner_email: user?.email })
-    const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url; a.download = `stallion-pit-backup-${stamp()}.json`
-    document.body.appendChild(a); a.click(); a.remove()
-    URL.revokeObjectURL(url)
-    setCounts(summarize(backup.data))
-    setBusy(null)
-  }
-
-  const onFile = async (e) => {
-    setError(null); setDone(null); setPending(null); setConfirmText('')
-    const file = e.target.files?.[0]
-    if (!file) return
+  async function verify(file){
+    setError(''); setReport(null); setUnavailable([]); setBusy('Checking…')
     try {
-      const obj = JSON.parse(await file.text())
-      const err = validateBackup(obj)
-      if (err) { setError(err); return }
-      setPending({ backup: obj, summary: summarize(obj.data), fileName: file.name })
-    } catch {
-      setError('Could not read that file — is it a valid JSON backup?')
-    }
-    e.target.value = ''  // allow re-selecting the same file
+      const data=file ? JSON.parse(await file.text()) :
+        await capture(supabase,user,(t,n)=>setBusy('Reading '+t+' · '+n))
+      const counts=checkSnapshot(data,user.id)
+      if(!file){
+        const url=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}))
+        const a=document.createElement('a')
+        a.href=url
+        a.download='stallion-pit-v2-'+Date.now()+'.json'
+        document.body.appendChild(a); a.click(); a.remove()
+        setTimeout(()=>URL.revokeObjectURL(url),30000)
+      }
+      setUnavailable(data.metadata.unavailableTables ?? [])
+      setReport(counts)
+    } catch(e){setError(e.message)}
+    finally{setBusy('')}
   }
 
-  const doRestore = async () => {
-    if (!pending) return
-    setBusy('restore'); setError(null)
-    const data = pending.backup.data
-    try {
-      // 1. wipe (children first)
-      for (const t of DELETE_ORDER) {
-        setStep(`Clearing ${t}…`)
-        const { error: e } = await supabase.from(t).delete().neq('id', ZERO_UUID)
-        if (e) throw new Error(`Clearing ${t}: ${e.message}`)
-      }
-      // 2. insert (parents first), chunked
-      for (const t of RESTORE_ORDER) {
-        const rows = rowsForInsert(t, data[t])
-        if (!rows.length) continue
-        setStep(`Restoring ${t} (${rows.length})…`)
-        for (let i = 0; i < rows.length; i += CHUNK) {
-          const { error: e } = await supabase.from(t).insert(rows.slice(i, i + CHUNK))
-          if (e) throw new Error(`Restoring ${t}: ${e.message}`)
-        }
-      }
-      // 3. patch deferred FK columns
-      for (const t of RESTORE_ORDER) {
-        const ups = deferredUpdates(t, data[t])
-        if (!ups.length) continue
-        setStep(`Linking ${t}…`)
-        for (const u of ups) {
-          const { error: e } = await supabase.from(t).update(u.patch).eq('id', u.id)
-          if (e) throw new Error(`Linking ${t}: ${e.message}`)
-        }
-      }
-      setStep('Done — reloading…')
-      setDone('Restore complete.')
-      setTimeout(() => window.location.reload(), 900)
-    } catch (err) {
-      setError(err.message + ' — data may be partially restored; your backup file is intact, you can retry.')
-      setBusy(null); setStep('')
-    }
-  }
-
-  return (
-    <div className="page">
-      <div className="page-header"><h2>Backup &amp; Restore</h2>
-        <p className="page-sub">Download a full snapshot of your data, or restore one to revert.</p></div>
-
-      {error && <div className="form-error">{error}</div>}
-
-      {/* Download */}
-      <div className="card" style={{ marginBottom: 20 }}>
-        <div className="card-label">Download backup</div>
-        <p style={{ margin: '8px 0' }}>Saves a single JSON file with all your vehicles, logs, work orders, parts, snags, schedules, templates, DTCs and document records.</p>
-        <button className="btn-primary" style={{ width: 'auto', padding: '10px 24px' }} onClick={doDownload} disabled={!!busy}>
-          {busy === 'download' ? 'Preparing…' : '⬇ Download backup'}
-        </button>
-        {counts && (
-          <div style={{ marginTop: 12, fontSize: 13, color: 'var(--text-faint)' }}>
-            Saved: {counts.map(c => `${c.count} ${c.table}`).join(' · ') || 'no data'}
-          </div>
-        )}
-        <p className="page-sub" style={{ marginTop: 8 }}>Note: uploaded document <em>files</em> stay in storage and aren’t inside this file — their records are.</p>
-      </div>
-
-      {/* Restore */}
-      <div className="card" style={{ borderColor: 'var(--danger-strong)' }}>
-        <div className="card-label">Restore from backup</div>
-        <p style={{ margin: '8px 0' }}>
-          <strong style={{ color: 'var(--danger-strong)' }}>This replaces ALL your current data</strong> with the contents of the file.
-          Download a fresh backup first if you might want today’s state back.
-        </p>
-
-        {!pending ? (
-          <label className="btn-secondary" style={{ display: 'inline-block', cursor: busy ? 'not-allowed' : 'pointer' }}>
-            Choose backup file…
-            <input type="file" accept="application/json,.json" onChange={onFile} disabled={!!busy} style={{ display: 'none' }} />
-          </label>
-        ) : (
-          <div>
-            <div style={{ marginBottom: 8, fontSize: 13 }}>
-              <strong>{pending.fileName}</strong>
-              {pending.backup.metadata?.exported_at && <> · exported {new Date(pending.backup.metadata.exported_at).toLocaleString()}</>}
-            </div>
-            <div style={{ fontSize: 13, color: 'var(--text-faint)', marginBottom: 12 }}>
-              Will restore: {pending.summary.map(c => `${c.count} ${c.table}`).join(' · ') || 'no data'}
-            </div>
-            <div className="form-group" style={{ maxWidth: 280 }}>
-              <label>Type <strong>RESTORE</strong> to confirm</label>
-              <input value={confirmText} onChange={e => setConfirmText(e.target.value)} placeholder="RESTORE" disabled={busy === 'restore'} />
-            </div>
-            <div className="row-actions">
-              <button className="btn-primary" style={{ width: 'auto', padding: '10px 24px' }}
-                onClick={doRestore} disabled={confirmText !== 'RESTORE' || busy === 'restore'}>
-                {busy === 'restore' ? 'Restoring…' : 'Wipe & restore'}
-              </button>
-              <button className="row-btn" onClick={() => { setPending(null); setConfirmText('') }} disabled={busy === 'restore'}>Cancel</button>
-            </div>
-          </div>
-        )}
-
-        {busy === 'restore' && <div style={{ marginTop: 12, fontSize: 13, color: 'var(--accent)' }}>{step}</div>}
-        {done && <div style={{ marginTop: 12, fontSize: 13, color: 'var(--success-strong)' }}>{done}</div>}
-      </div>
-    </div>
-  )
+  return <div className="page">
+    <div className="page-header"><h2>Backup &amp; validation</h2>
+      <p className="page-sub">Local review · restore writes disabled</p></div>
+    <section className="card">
+      <h3>Export vehicle records</h3>
+      <p>Checks row counts and references across {tables.length} tables. Avoid editing during export. This is a series of reads, not a point-in-time database image.</p>
+      <p>Uploaded files, external manuals, feedback and authentication data are excluded. Keep the JSON private.</p>
+      <button className="btn-primary" disabled={!!busy} onClick={()=>verify(null)}>Download checked JSON</button>
+    </section>
+    <section className="card" style={{marginTop:16}}>
+      <h3>Check an export</h3>
+      <p>Version 2 files from this account only. Checks structure and links locally. No records are replaced. A successful check does not certify database restoration.</p>
+      <input type="file" accept=".json" disabled={!!busy} onChange={e=>{
+        const f=e.target.files?.[0]; e.target.value=''; if(f)verify(f)
+      }}/>
+      <p role="status">{busy}</p>
+      {error && <p role="alert">{error}</p>}
+      {unavailable.length > 0 && <p role="status">Not included because these legacy tables were unavailable: {unavailable.join(', ')}. This file does not back up those records.</p>}
+      {report && <><strong>Checked {report.length} tables · {report.reduce((n,r)=>n+r.count,0)} records</strong>
+        <table><thead><tr><th>Table</th><th>Verified rows</th></tr></thead>
+        <tbody>{report.map(r=><tr key={r.table}><td>{r.table}</td><td>{r.count}</td></tr>)}</tbody></table></>}
+    </section>
+  </div>
 }

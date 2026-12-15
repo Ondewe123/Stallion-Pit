@@ -28,6 +28,8 @@ export function listProcedures(vehicleId) {
       stepCount: (p.procedure_steps || []).length,
       verifyCount: (p.procedure_steps || []).filter(s => s.verify).length,
       runCount: (p.procedure_runs || []).length,
+      plannedCount: (p.procedure_runs || []).filter(r=>r.status==='planned').length,
+      startedCount: (p.procedure_runs || []).filter(r=>r.status==='in_progress').length,
       openRunCount: (p.procedure_runs || []).filter(r => r.status === 'in_progress' || r.status === 'planned').length,
     }))
     return { data: rows, error: null }

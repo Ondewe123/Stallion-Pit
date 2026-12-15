@@ -11,8 +11,8 @@ export function runningCostForVehicle(distanceKm, runningCostKm) {
 
 export function totalRouteCost(distanceKm, vehicle, rollingL100, pricePerLitre) {
   const fuelCost = fuelCostForVehicle(distanceKm, rollingL100, pricePerLitre)
-  const runningCost = runningCostForVehicle(distanceKm, vehicle?.running_cost_km)
-  return { fuelCost, runningCost, totalCost: fuelCost == null ? null : fuelCost + runningCost }
+  const runningCost = vehicle?.running_cost_km == null || vehicle.running_cost_km === '' ? null : runningCostForVehicle(distanceKm, vehicle?.running_cost_km)
+  return { fuelCost, runningCost, totalCost: runningCost == null || fuelCost == null ? null : fuelCost + runningCost }
 }
 
 // vehiclesWithConsumption: [{ id, name, running_cost_km, rollingL100, pricePerLitre }]

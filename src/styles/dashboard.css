@@ -457,6 +457,8 @@ button.dashboard-metric:hover { background: var(--surface-2); }
 .dash-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .dash-tile { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 10px 4px; border-radius: 12px; background: var(--bg); border: 1px solid var(--border); color: var(--text); text-align: center; }
 button.dash-tile:hover { border-color: var(--accent-dim); }
+.dash-odometer-date { font-size: 0.8rem; line-height: 1.35; color: var(--text-muted); }
+.dash-odometer-date time { white-space: nowrap; }
 .dash-tile strong { font: 800 24px/1.1 var(--font-display); color: var(--text-strong); font-variant-numeric: tabular-nums; }
 .dash-tile strong.dash-tile-accent { font-size: 32px; color: var(--accent); }
 .dash-tile span { font-size: 10.5px; letter-spacing: 1px; text-transform: uppercase; color: var(--text-muted); line-height: 1.3; }
@@ -480,3 +482,12 @@ button.dash-tile:hover { border-color: var(--accent-dim); }
   .dash-cluster { padding: 10px 0 4px; background: none; border: 0; }
   .dashboard-fleet-summary { display: none; }
 }
+
+.spi {margin-bottom:14px; font-size:14px; overflow-wrap:anywhere}
+.spi summary {cursor:pointer; font-weight:600; padding:9px 0;color:var(--text-strong)}
+.spi small {font-weight:400;color:var(--text-muted);margin-left:6px}
+.spi-list {max-height:205px;overflow:auto;background:var(--surface);border-block:1px solid var(--border-strong)}
+.spi-list a {display:grid; grid-template-columns:minmax(90px,20%) 1fr 12px;align-items:center; gap:8px; padding:8px 10px;color:var(--text);text-decoration:none;border-bottom:1px solid var(--border)}
+.spi-list a:hover,.spi-list a:focus-visible {background:var(--accent-soft)}
+.spi-list strong,.spi-list b {color:var(--accent)}
+@media(max-width:600px){.spi-list{max-height:185px}.spi-list a{font-size:13px;padding:7px 4px}}

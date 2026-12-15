@@ -1,3 +1,5 @@
+import {inspectFuel} from '../lib/intelligence'
+import {FuelNotice} from '../components/Review'
 import { useState, useEffect, useCallback } from 'react'
 import { useLocation } from 'react-router-dom'
 import { useSubView } from '../lib/useSubView'
@@ -37,12 +39,12 @@ const MON = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT
 const pct = (v) => `${((Math.min(ECONOMY_SCALE.max, Math.max(ECONOMY_SCALE.min, v)) - ECONOMY_SCALE.min) / (ECONOMY_SCALE.max - ECONOMY_SCALE.min)) * 100}%`
 
 // Rolling consumption on the car's factory bands, plus running-cost tiles.
-function FuelSummary({ logs, vehicle }) {
-  const value = correctedConsumption(logs, 10)
+function FuelSummary({ logs, vehicle, uncertain }) {
+  const value = uncertain ? null : correctedConsumption(logs, 10)
   const figures = economyFigures(vehicle)
   const zone = economyZone(value, figures)
   const econ = economyTotals(logs, 10)
-  const kesPerKm = econ.distance > 0 && econ.cost > 0 ? econ.cost / econ.distance : null
+  const kesPerKm = !uncertain && econ.distance > 0 && econ.cost > 0 ? econ.cost / econ.distance : null
   const periods = fuelPeriods(new Date())
   const used = fuelUsedByVehicle(logs, [vehicle], new Date())[0]
   const cityEnd = figures?.city ?? ECONOMY_SCALE.max
@@ -178,13 +180,13 @@ function ConsumptionBadge({ logs }) {
     <div className="consumption-card">
       <div className="consumption-header">
         <div>
-          <div className="card-label">Corrected L/100km</div>
+          <div className="card-label">Historical estimate · L/100km</div>
           <div className="consumption-value">
             {current ? current.toFixed(2) : '—'}
             {current && <span className="consumption-unit"> L/100km</span>}
           </div>
           <div className="card-sub">
-            {window === 'All' ? `All ${logs.length} fills` : `Last ${window} fills`} · partial fill-up corrected
+            {window === 'All' ? `All ${logs.length} fills` : `Last ${window} fills`} · eligible intervals
           </div>
         </div>
         <div className="consumption-windows">
@@ -539,8 +541,9 @@ export default function FuelLog() {
 
   // Per-row distance/economy is derived fresh from the sorted logs on every render, so it
   // stays correct after deletes/edits/reorders (the stored km_since_last trigger did not).
+  const {clean:checked, flags} = inspectFuel(logs)
   const derivedById = new Map(
-    withDerived([...logs].sort((a, b) => num(a.odometer_km) - num(b.odometer_km))).map(d => [d.id, d])
+    withDerived([...checked].sort((a, b) => num(a.odometer_km) - num(b.odometer_km))).map(d => [d.id, d])
   )
   const latest = logs[0] ? derivedById.get(logs[0].id) : null
 
@@ -593,7 +596,7 @@ export default function FuelLog() {
       </div>
       {listError && <div className="form-error">{listError}</div>}
 
-      {logs.length >= 2 && <FuelSummary logs={logs} vehicle={activeVehicle} />}
+      {logs.length >= 2 && <><FuelNotice rows={logs}/><FuelSummary uncertain={flags.some(f=>logs.slice(0,10).includes(f.row))} logs={checked} vehicle={activeVehicle} /></>}
       {logs.length >= 2 && logs.slice(0, 10).every(l => l.is_partial) && (
         <p className="fuel-partial-note">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true"><path d="M12 9v4M12 17h.01" /><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" /></svg>
@@ -602,10 +605,10 @@ export default function FuelLog() {
       )}
 
       {/* Consumption summary */}
-      {logs.length >= 2 && <div className="fuel-desktop-only"><ConsumptionBadge logs={logs} /></div>}
+      {logs.length >= 2 && <div className="fuel-desktop-only"><ConsumptionBadge logs={checked} /></div>}
 
       {/* Consumption trend chart */}
-      {logs.length >= 4 && <ConsumptionTrend logs={logs} />}
+      {logs.length >= 4 && <ConsumptionTrend logs={checked} />}
 
       {/* Quick stats */}
       {logs.length > 0 && (
@@ -697,7 +700,7 @@ export default function FuelLog() {
                     <span className={`badge ${log.is_partial ? 'badge-amber' : 'badge-green'}`}>
                       {log.is_partial ? 'Partial' : 'Full'}
                     </span>
-                    {d.excluded && <span className="badge" style={{ marginLeft: 4 }}>excluded</span>}
+                    {d.excluded && <span className="badge" style={{ marginLeft: 4 }}>{log.exclude_from_economy ? 'excluded' : 'review gap'}</span>}
                   </td>
                   <td style={{ color: 'var(--text-faint)', fontSize: 12 }}>{log.station || '—'}</td>
                   <td style={{ color: 'var(--text-faint)', fontSize: 12 }}>{log.driving_mode || '—'}</td>

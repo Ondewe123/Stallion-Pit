@@ -1,3 +1,4 @@
+import {ScanReview} from '../components/Review'
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import { useVehicle } from '../contexts/VehicleContext'
 import { supabase } from '../lib/supabase'
@@ -317,7 +318,7 @@ export default function Dtc() {
 
       {codes.length > 0 && (
         <div className="fuel-stats-grid">
-          <div className="card"><div className="card-label">Active</div><div className="card-value" style={{ color: activeCount ? 'var(--warning-strong)' : undefined }}>{activeCount}</div><div className="card-sub">not cleared</div></div>
+          <div className="card"><div className="card-label">Uncleared records</div><div className="card-value" style={{ color: activeCount ? 'var(--warning-strong)' : undefined }}>{activeCount}</div><div className="card-sub">across all scans</div></div>
           <div className="card"><div className="card-label">Returned</div><div className="card-value" style={{ color: returnedCount ? 'var(--danger-strong)' : undefined }}>{returnedCount}</div><div className="card-sub">came back after clearing</div></div>
           <div className="card"><div className="card-label">Total</div><div className="card-value">{codes.length}</div><div className="card-sub">all codes</div></div>
         </div>
@@ -327,6 +328,7 @@ export default function Dtc() {
         {FILTERS.map(f => <button key={f} className={`row-btn ${filter === f ? 'vehicle-tab-active' : ''}`} onClick={() => setFilter(f)}>{f}</button>)}
       </div>
 
+      <ScanReview scans={scans} codes={codes}/>
       {filter === 'Scans' ? (
         loading ? <div className="placeholder-card"><p>Loading...</p></div>
           : scans.length === 0 ? <div className="placeholder-card"><span>🩺</span><p>No scans yet. Add one to keep the report with its codes.</p></div>
