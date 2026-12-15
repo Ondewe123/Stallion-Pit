@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { isTracked, scheduleProfile, sourcedItems } from '../lib/calc/procedureSchedule'
 
-export default function ProcedureSchedule({ vehicle, items, onTrack, loading, trackerUnavailable }) {
+export default function ProcedureSchedule({ vehicle, items, onTrack, onTrackAll, loading, trackerUnavailable, saving }) {
   const profile = scheduleProfile(vehicle)
   const [result, setResult] = useState(null)
   useEffect(() => {
@@ -24,22 +24,30 @@ export default function ProcedureSchedule({ vehicle, items, onTrack, loading, tr
 
   if (!profile) return null
   const rows = sourcedItems(profile, result?.rows ?? [])
+  const untracked = rows.filter(rule => !isTracked(rule, items))
   return (
-    <section className="card" aria-labelledby="procedure-schedule-title" style={{ marginBottom: 16 }}>
-      <h3 id="procedure-schedule-title" style={{ margin: '0 0 6px' }}>Service intervals from Procedures</h3>
+    <details className="card maintenance-source-fold" aria-labelledby="procedure-schedule-title">
+      <summary id="procedure-schedule-title">Component jobs from Procedures{rows.length > 0 && ` · ${rows.length}`}</summary>
       <p className="page-sub" style={{ marginBottom: 12 }}>{profile.note}</p>
       {!result ? <p>Checking the vehicle’s procedures…</p> : result.error ? (
         <p>Could not load the source procedures. Your tracked reminders are unchanged.</p>
       ) : !rows.length ? (
         <p>No matching interval source was found. No reminder was added.</p>
       ) : (
-        <div className="table-wrapper">
+        <>
+          {!trackerUnavailable && !loading && untracked.length > 0 && (
+            <p><button className="row-btn" type="button" disabled={saving} onClick={() => onTrackAll(untracked)}>
+              {saving ? 'Adding…' : `Track ${untracked.length} untracked jobs`}
+            </button>{' '}<small>No due date until completion or a due target is recorded.</small></p>
+          )}
+          <div className="table-wrapper">
           <table className="data-table">
-            <thead><tr><th>Service</th><th>Interval</th><th>Source</th><th>Reminder</th></tr></thead>
+            <thead><tr><th>Component job</th><th>Category</th><th>Interval</th><th>Source</th><th>Reminder</th></tr></thead>
             <tbody>
               {rows.map(rule => (
-                <tr key={rule.key}>
+                <tr key={rule.item}>
                   <td className="primary">{rule.item}</td>
+                  <td>{rule.category}</td>
                   <td>{[rule.km && `${rule.km.toLocaleString()} km`, rule.months && `${rule.months} months`].filter(Boolean).join(' or ')}</td>
                   <td><Link to="/procedures" state={{ viewStack: [`p:${rule.source.id}`] }}>{rule.reference}</Link></td>
                   <td>{loading ? 'Checking…' : trackerUnavailable ? 'Unavailable' : isTracked(rule, items) ? 'Tracked' : (
@@ -50,8 +58,9 @@ export default function ProcedureSchedule({ vehicle, items, onTrack, loading, tr
             </tbody>
           </table>
           {rows.length < profile.rules.length && <p className="page-sub">A source is missing or has changed; its interval is not shown.</p>}
-        </div>
+          </div>
+        </>
       )}
-    </section>
+    </details>
   )
 }

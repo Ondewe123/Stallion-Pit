@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { daysUntil, addMonths, evaluate, computeNextDue, byPriorityThenUrgency, urgency, byUrgency, DUE_SOON_KM, DUE_SOON_DAYS } from './maintenance'
+import { daysUntil, addMonths, evaluate, computeNextDue, recomputeMaintenanceEdit, byPriorityThenUrgency, urgency, byUrgency, DUE_SOON_KM, DUE_SOON_DAYS } from './maintenance'
 
 const NOW = new Date('2026-06-18T12:00:00') // fixed "today" for deterministic tests
 
@@ -178,5 +178,30 @@ describe('byUrgency', () => {
       { k: 'critical', remKm: 1000, priority: 1 },
     ]
     expect(sorted(items)).toEqual(['critical', 'normal'])
+  })
+})
+
+
+describe('editing a tracked maintenance interval', () => {
+  const old = {
+    distance_interval_km: 20000, time_interval_months: 24, last_done_odometer: 273145,
+    last_done_date: null, next_due_odometer: 293145, next_due_date: '2028-01-29',
+  }
+
+  it('recalculates the next mileage but preserves the independent time limit', () => {
+    expect(recomputeMaintenanceEdit({ ...old, distance_interval_km: '30000' }, old)).toMatchObject({
+      next_due_odometer: 303145, next_due_date: '2028-01-29', last_done_odometer: 273145,
+    })
+  })
+
+  it('keeps an unchanged target or an explicitly entered manual target', () => {
+    expect(recomputeMaintenanceEdit({ ...old, distance_interval_km: '20000', notes: 'Service history' }, old).next_due_odometer).toBe(293145)
+    expect(recomputeMaintenanceEdit({ ...old, distance_interval_km: 30000, next_due_odometer: 302000 }, old, { next_due_odometer: true }).next_due_odometer).toBe(302000)
+  })
+
+  it('recomputes the date when its baseline changes and leaves dates blank without evidence', () => {
+    expect(recomputeMaintenanceEdit({ ...old, last_done_date: '2026-12-12' }, old).next_due_date).toBe('2028-12-12')
+    expect(recomputeMaintenanceEdit({ ...old, time_interval_months: 36 }, old).next_due_date).toBeNull()
+    expect(recomputeMaintenanceEdit({ ...old, distance_interval_km: null }, old).next_due_odometer).toBeNull()
   })
 })

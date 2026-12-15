@@ -138,3 +138,20 @@ describe('matchExistingPart', () => {
     expect(matchExistingPart(row, [{ id: 'b', work_order_id: 'wo-2', part_name: 'Oil filter', part_number: 'OF-1', quantity: 1 }])).toBeNull()
   })
 })
+
+it('records a linked maintenance job at its entered date and odometer, not the vehicle dashboard reading', () => {
+  const job = { id: 'wo', vehicle_id: 'car', status: 'Open' }
+  const schedule = { id: 'spark', distance_interval_km: 30000, time_interval_months: 24, last_done_date: '2025-03-01' }
+  const result = buildClosePlan(job, [], [schedule], [], 299000, '2026-12-15', { date: '2026-10-12', odometer: '291500' })
+  expect(result.serviceLog).toMatchObject({ serviced_at: '2026-10-12', odometer_km: 291500, work_order_id: 'wo' })
+  expect(result.scheduleUpdates).toEqual([{ id: 'spark', patch: { last_done_date: '2026-10-12', last_done_odometer: 291500, next_due_date: '2028-10-12', next_due_odometer: 321500 } }])
+})
+
+it('does not invent mileage or roll back a newer interval when a historical job is closed', () => {
+  const job = { id: 'wo', vehicle_id: 'car', status: 'Open' }
+  const older = { date: '2026-08-01', odometer: '' }
+  expect(() => buildClosePlan(job, [], [{ id: 'spark', distance_interval_km: 10 }], [], 299000, '2026-12-15', older)).toThrow(/odometer/i)
+  const result = buildClosePlan(job, [], [{ id: 'fluid', time_interval_months: 24, last_done_date: '2026-10-12' }], [], 299000, '2026-12-15', older)
+  expect(result.serviceLog.odometer_km).toBeNull()
+  expect(result.scheduleUpdates).toEqual([])
+})

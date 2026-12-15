@@ -85,3 +85,24 @@ export function computeNextDue(out) {
     r.next_due_date = addMonths(r.last_done_date, r.time_interval_months)
   return r
 }
+
+// For an edit, a saved due target can be stale when its interval or last-done
+// anchor changes. Recalculate only that axis unless the user sets a new target.
+export function recomputeMaintenanceEdit(form, previous, overrides = {}) {
+  const next = { ...form }
+  const empty = v => v == null || v === ''
+  const asNumber = v => empty(v) ? null : Number(v)
+  const asText = v => empty(v) ? null : String(v)
+  const axes = [
+    ['next_due_odometer', 'distance_interval_km', 'last_done_odometer', asNumber],
+    ['next_due_date', 'time_interval_months', 'last_done_date', asText],
+  ]
+  for (const [target, interval, anchor, parseAnchor] of axes) {
+    const changed = previous && (asNumber(form[interval]) !== asNumber(previous[interval]) ||
+      parseAnchor(form[anchor]) !== parseAnchor(previous[anchor]))
+    if (empty(next[target]) || (changed && !overrides[target])) next[target] = null
+    if (empty(next[interval])) next[interval] = null
+    if (empty(next[anchor])) next[anchor] = null
+  }
+  return computeNextDue(next)
+}

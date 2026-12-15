@@ -20,12 +20,22 @@ const RESOLVED_SNAG = new Set(['Resolved', "Won't Fix"])
 // service log is reused (serviceLogId = its id; the page UPDATES it with serviceLog so header
 // edits made between attempts still land), and fitted parts whose work_order_parts row already
 // has a parts_id are not copied again (see also matchExistingPart).
-export function buildClosePlan(wo, woParts = [], scheduleItems = [], snags = [], currentOdo = null, today = null) {
+export function buildClosePlan(wo, woParts = [], scheduleItems = [], snags = [], currentOdo = null, today = null, completion = null) {
   if (wo.status === 'Closed' || wo.status === 'Cancelled') {
     throw new Error(`Work order is already ${wo.status}`)
   }
-  const completedAt = wo.completed_at || today
-  const odo = wo.odometer_km ?? currentOdo ?? null
+  const completedAt = completion ? completion.date : (wo.completed_at || today)
+  const odo = completion
+    ? (String(completion.odometer ?? '').trim() ? Number(completion.odometer) : null)
+    : (wo.odometer_km ?? currentOdo ?? null)
+  if (completion) {
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(completedAt || '') && new Date(completedAt + 'T00:00:00Z')
+    if (!date || !Number.isFinite(+date) || date.toISOString().slice(0, 10) !== completedAt || (today && completedAt > today))
+      throw new Error('Enter the actual completion date (no future date).')
+    if ((odo != null && (!Number.isSafeInteger(odo) || odo < 0)) ||
+      (odo == null && scheduleItems.some(item => Number(item.distance_interval_km) > 0)))
+      throw new Error('Enter the actual odometer in whole kilometres for distance-based schedule items.')
+  }
 
   // 1. labour-only service record (parts spend comes from the parts table → no double-count)
   const serviceLogId = wo.service_log_id ?? null
@@ -67,7 +77,11 @@ export function buildClosePlan(wo, woParts = [], scheduleItems = [], snags = [],
     .map(p => ({ id: p.parts_id, patch: { status: 'Fitted', odometer_km: odo } }))
 
   // 3. complete each linked schedule item (set last-done, recompute next-due)
-  const scheduleUpdates = (scheduleItems || []).map(si => {
+  const scheduleUpdates = (scheduleItems || []).filter(si => {
+    if (!completion) return true
+    if (si.last_done_date && completedAt < si.last_done_date) return false
+    return !(si.last_done_odometer != null && odo != null && odo < Number(si.last_done_odometer))
+  }).map(si => {
     const recomputed = computeNextDue({
       ...si,
       last_done_odometer: odo,
@@ -94,7 +108,7 @@ export function buildClosePlan(wo, woParts = [], scheduleItems = [], snags = [],
   // 5. the work order itself
   const woUpdate = {
     id: wo.id,
-    patch: { status: 'Closed', completed_at: completedAt, closed_by: wo.closed_by ?? null },
+    patch: { status: 'Closed', completed_at: completedAt, closed_by: wo.closed_by ?? null, ...(completion ? { odometer_km: odo } : {}) },
   }
 
   return { serviceLog, serviceLogId, partsRows, fitLinked, scheduleUpdates, snagUpdates, woUpdate, completedAt }
