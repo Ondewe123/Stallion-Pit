@@ -1234,6 +1234,41 @@ li.ipc-part-misfit > .addpart-result-main {
 .snag-price-panel input {
   min-height: 34px;
 }
+.snag-price-panel a.row-btn {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+.snag-price-notice {
+  margin: 8px 0 0;
+  padding: 6px 8px;
+  border-left: 3px solid var(--warning, var(--accent));
+  background: var(--bg);
+  font-size: 12px;
+  color: var(--text);
+}
+.snag-price-manual {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+.snag-price-manual label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.snag-price-manual input {
+  width: 100px;
+}
+.snag-price-hint {
+  flex-basis: 100%;
+  font-size: 12px;
+  color: var(--text-muted);
+}
 .snag-price-options {
   display: grid;
   gap: 8px;
@@ -1256,6 +1291,12 @@ li.ipc-part-misfit > .addpart-result-main {
 }
 .snag-price-option-cost strong {
   color: var(--accent);
+}
+@media (max-width: 600px) {
+  .snag-price-option {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
 }
 .snag-price-history {
   margin-top: 8px;

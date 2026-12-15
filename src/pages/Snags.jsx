@@ -7,6 +7,7 @@ import { supabase } from '../lib/supabase'
 import { fetchAllRows } from '../lib/supabase/fetchAllRows'
 import { filterByVehicleOptions } from '../lib/ipc/optionCodes'
 import { formatGbp, formatKes, linkPriceSnapshots, priceSnapshotKey } from '../lib/priceOptions/snapshots'
+import { buildAutodocOemUrl, manualPriceSnapshotRow } from '../lib/priceOptions/autodoc.mjs'
 import { localToday } from '../lib/dates'
 import { snagRowForSave, sortSnagsBySeverity } from '../lib/calc/snags'
 import '../styles/snags.css'
@@ -73,7 +74,10 @@ const EMPTY_FORM = {
   notes: '',
 }
 
-function PriceOptionsPanel({ snagId, link, priceSnapshots, priceInputs, setPriceInput, onRefreshPrices, priceLoadingKey }) {
+function PriceOptionsPanel({ snagId, link, priceSnapshots, priceInputs, setPriceInput, onRefreshPrices, onSaveManualPrice, priceLoadingKey }) {
+  const [notice, setNotice] = useState('')
+  const [manualPrice, setManualPrice] = useState('')
+  const [savingManual, setSavingManual] = useState(false)
   if (!snagId) {
     return <p className="page-sub" style={{ marginTop: 8 }}>Save the snag before pulling supplier prices.</p>
   }
@@ -81,6 +85,35 @@ function PriceOptionsPanel({ snagId, link, priceSnapshots, priceInputs, setPrice
   const input = priceInputs[key] || { freightMethod: 'air', weightKg: 1 }
   const { latest, history } = linkPriceSnapshots(snagId, link.ipc_part_id, priceSnapshots)
   const loading = priceLoadingKey === key
+  const partNumber = link.part?.part_number || link.ipc_parts?.part_number || ''
+  const autodocUrl = partNumber ? buildAutodocOemUrl(partNumber) : ''
+  const runCheck = async () => {
+    setNotice('')
+    const result = await onRefreshPrices({
+      snagId,
+      ipcPartId: link.ipc_part_id,
+      freightMethod: input.freightMethod,
+      weightKg: input.weightKg,
+    })
+    if (result?.message) setNotice(result.message)
+  }
+  const saveManual = async e => {
+    e.preventDefault()
+    if (!onSaveManualPrice) return
+    setSavingManual(true)
+    setNotice('')
+    const result = await onSaveManualPrice({
+      snagId,
+      ipcPartId: link.ipc_part_id,
+      partNumber,
+      priceGbp: manualPrice,
+      freightMethod: input.freightMethod,
+      weightKg: input.weightKg,
+    })
+    setSavingManual(false)
+    if (result?.error) setNotice(result.error)
+    else setManualPrice('')
+  }
   return (
     <div className="snag-price-panel">
       <div className="row-actions" style={{ flexWrap: 'wrap', gap: 8 }}>
@@ -104,17 +137,41 @@ function PriceOptionsPanel({ snagId, link, priceSnapshots, priceInputs, setPrice
         <button
           type="button"
           className="row-btn vehicle-tab-active"
-          onClick={() => onRefreshPrices({
-            snagId,
-            ipcPartId: link.ipc_part_id,
-            freightMethod: input.freightMethod,
-            weightKg: input.weightKg,
-          })}
+          onClick={runCheck}
           disabled={loading}
+          title="Try to read prices from Autodoc automatically"
         >
-          {loading ? 'Checking...' : 'Refresh prices'}
+          {loading ? 'Checking...' : 'Check prices'}
         </button>
+        {autodocUrl && (
+          <a className="row-btn" href={autodocUrl} target="_blank" rel="noopener noreferrer"
+            title={`Open Autodoc for ${partNumber}`}>
+            Open Autodoc
+          </a>
+        )}
       </div>
+      {notice && <p className="snag-price-notice" role="status">{notice}</p>}
+      {onSaveManualPrice && (
+        <form className="snag-price-manual" onSubmit={saveManual}>
+          <label>
+            <span>Autodoc price £</span>
+            <input
+              type="number"
+              inputMode="decimal"
+              min="0.01"
+              step="0.01"
+              value={manualPrice}
+              onChange={e => setManualPrice(e.target.value)}
+              placeholder="24.99"
+              aria-label="Autodoc price in pounds"
+            />
+          </label>
+          <button type="submit" className="row-btn" disabled={savingManual || !manualPrice}>
+            {savingManual ? 'Saving...' : 'Save price'}
+          </button>
+          <span className="snag-price-hint">Adds {input.freightMethod === 'sea' ? 'sea' : 'air'} freight for {input.weightKg || 1} kg and converts to KES.</span>
+        </form>
+      )}
       {latest.length > 0 && (
         <div className="snag-price-options">
           {latest.map(snapshot => (
@@ -173,6 +230,7 @@ function SnagForm({
   ipcLoading = false,
   priceSnapshots = [],
   onRefreshPrices,
+  onSaveManualPrice,
   priceLoadingKey = '',
 }) {
   const [form, setForm] = useState({ ...EMPTY_FORM, reported_at: localToday(), ...initial, conditions: initial.conditions || [] })
@@ -403,6 +461,7 @@ function SnagForm({
                     priceInputs={priceInputs}
                     setPriceInput={setPriceInput}
                     onRefreshPrices={onRefreshPrices}
+                    onSaveManualPrice={onSaveManualPrice}
                     priceLoadingKey={priceLoadingKey}
                   />
                 </div>
@@ -787,12 +846,29 @@ export default function Snags() {
         body: JSON.stringify({ snagId, ipcPartId, freightMethod, weightKg }),
       })
       const body = await res.json()
-      if (!res.ok) throw new Error(body.error || 'Could not refresh prices')
-      setPriceSnapshots(current => [...(body.snapshots || []), ...current])
+      if (!res.ok) throw new Error(body.error || 'Could not check prices')
+      const found = body.snapshots || []
+      setPriceSnapshots(current => [...found, ...current])
+      if (!found.length) return { message: body.message || 'Autodoc showed no prices. Open Autodoc and type the price you see.' }
+      return { message: '' }
     } catch (err) {
-      setError(err.message)
+      return { message: `${err.message}. Open Autodoc and type the price you see.` }
     } finally {
       setPriceLoadingKey('')
+    }
+  }
+  const saveManualIpcPartPrice = async ({ snagId, ipcPartId, partNumber, priceGbp, freightMethod = 'air', weightKg = 1 }) => {
+    try {
+      const row = manualPriceSnapshotRow({ snagId, ipcPartId, partNumber, priceGbp, weightKg, method: freightMethod })
+      const { data, error: insertError } = await supabase
+        .from('part_price_snapshots')
+        .insert(row)
+        .select('*')
+      if (insertError) throw new Error(insertError.message)
+      setPriceSnapshots(current => [...(data || []), ...current])
+      return {}
+    } catch (err) {
+      return { error: err.message }
     }
   }
   const setPriceInput = (key, value) => setPriceInputs(current => ({ ...current, [key]: value }))
@@ -829,6 +905,7 @@ export default function Snags() {
         ipcLoading={ipcLoading}
         priceSnapshots={priceSnapshots}
         onRefreshPrices={refreshIpcPartPrices}
+        onSaveManualPrice={saveManualIpcPartPrice}
         priceLoadingKey={priceLoadingKey}
       />
     </div>
@@ -858,6 +935,7 @@ export default function Snags() {
         ipcLoading={ipcLoading}
         priceSnapshots={priceSnapshots}
         onRefreshPrices={refreshIpcPartPrices}
+        onSaveManualPrice={saveManualIpcPartPrice}
         priceLoadingKey={priceLoadingKey}
       />
     </div>
@@ -997,6 +1075,7 @@ export default function Snags() {
                           priceInputs={priceInputs}
                           setPriceInput={setPriceInput}
                           onRefreshPrices={refreshIpcPartPrices}
+                          onSaveManualPrice={saveManualIpcPartPrice}
                           priceLoadingKey={priceLoadingKey}
                         />
                       </div>

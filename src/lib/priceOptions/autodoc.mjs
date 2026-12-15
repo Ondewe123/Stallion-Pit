@@ -173,23 +173,83 @@ export function estimateUkToKenyaFreight({ priceGbp, weightKg = 1, method = 'air
   }
 }
 
+export function manualPriceSnapshotRow({
+  snagId,
+  ipcPartId,
+  partNumber,
+  priceGbp,
+  weightKg = 1,
+  method = 'air',
+  productUrl,
+  brand,
+} = {}) {
+  const price = Number(String(priceGbp ?? '').replace(/,/g, ''))
+  if (!snagId || !ipcPartId) throw new Error('Save the snag before adding a price.')
+  if (!Number.isFinite(price) || price <= 0) throw new Error('Type the Autodoc price in pounds, for example 24.99.')
+  const freight = estimateUkToKenyaFreight({ priceGbp: price, weightKg, method })
+  const searched = normalizePartNumber(partNumber) || null
+  return {
+    snag_id: snagId,
+    ipc_part_id: ipcPartId,
+    supplier: 'autodoc',
+    searched_part_number: searched,
+    product_title: 'Typed in',
+    brand: brand ? String(brand).trim() || null : null,
+    supplier_article_number: null,
+    product_url: productUrl || (searched ? buildAutodocOemUrl(searched) : null),
+    image_url: null,
+    price,
+    currency_code: 'GBP',
+    freight_provider: freight.provider,
+    freight_method: freight.method,
+    freight_weight_kg: freight.weightKg,
+    freight_cost: freight.freightGbp,
+    freight_currency_code: 'GBP',
+    fx_rate_to_kes: freight.fxRateToKes,
+    landed_cost_kes: freight.landedCostKes,
+    raw: { source: 'manual' },
+  }
+}
+
+export function describeEmptyAutodocResult(attempts = []) {
+  if (!attempts.length) return 'This part has no part number to look up on Autodoc.'
+  const numbers = attempts.map(a => a.partNumber).join(', ')
+  const refused = attempts.some(a => a.status === 403 || a.status === 429 || a.status === 503)
+  const failed = attempts.some(a => a.status === 'error')
+  if (refused) return `Autodoc refused the automatic check for ${numbers}. Open Autodoc and type the price you see.`
+  if (failed) return `Could not reach Autodoc for ${numbers}. Open Autodoc and type the price you see.`
+  return `Autodoc showed no prices for ${numbers}. Open Autodoc and type the price you see.`
+}
+
 export async function fetchAutodocOptionsForPart(part, { fetchImpl = fetch, limit = MAX_OPTIONS } = {}) {
   const searchedPartNumbers = []
+  const attempts = []
   const options = []
   for (const partNumber of partNumberSearchOrder(part)) {
     const sourceUrl = buildAutodocOemUrl(partNumber)
     searchedPartNumbers.push(partNumber)
-    const response = await fetchImpl(sourceUrl, {
-      headers: {
-        'user-agent': 'Mozilla/5.0 StallionPit/1.0 price planning',
-        accept: 'text/html,application/xhtml+xml',
-      },
-    })
-    if (!response.ok) continue
+    let response
+    try {
+      response = await fetchImpl(sourceUrl, {
+        headers: {
+          'user-agent': 'Mozilla/5.0 StallionPit/1.0 price planning',
+          accept: 'text/html,application/xhtml+xml',
+        },
+      })
+    } catch {
+      attempts.push({ partNumber, status: 'error' })
+      continue
+    }
+    if (!response.ok) {
+      attempts.push({ partNumber, status: response.status })
+      continue
+    }
     const html = await response.text()
-    options.push(...parseAutodocOemPage(html, sourceUrl, limit - options.length)
-      .map(option => ({ ...option, sourceUrl, searchedPartNumber: partNumber })))
+    const found = parseAutodocOemPage(html, sourceUrl, limit - options.length)
+      .map(option => ({ ...option, sourceUrl, searchedPartNumber: partNumber }))
+    attempts.push({ partNumber, status: response.status, found: found.length })
+    options.push(...found)
     if (options.length >= limit) break
   }
-  return { supplier: 'autodoc', searchedPartNumbers, options: options.slice(0, limit) }
+  return { supplier: 'autodoc', searchedPartNumbers, attempts, options: options.slice(0, limit) }
 }

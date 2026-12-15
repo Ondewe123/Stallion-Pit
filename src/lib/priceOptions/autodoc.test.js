@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   buildAutodocOemUrl,
   estimateUkToKenyaFreight,
@@ -111,5 +111,44 @@ describe('estimateUkToKenyaFreight', () => {
       fxRateToKes: 205,
       landedCostKes: Math.round((97.49 + 35) * 205),
     })
+  })
+})
+
+describe('manual Autodoc prices and empty results', async () => {
+  const { manualPriceSnapshotRow, describeEmptyAutodocResult, fetchAutodocOptionsForPart } = await import('./autodoc.mjs')
+
+  it('turns a typed GBP price into a landed KES snapshot row', () => {
+    const row = manualPriceSnapshotRow({
+      snagId: 'snag-1', ipcPartId: 'part-1', partNumber: 'A 202 820 23 01', priceGbp: '30', weightKg: 1, method: 'air',
+    })
+    expect(row).toMatchObject({
+      snag_id: 'snag-1',
+      ipc_part_id: 'part-1',
+      supplier: 'autodoc',
+      searched_part_number: 'A2028202301',
+      price: 30,
+      currency_code: 'GBP',
+      freight_cost: 27.5,
+      landed_cost_kes: Math.round((30 + 27.5) * 205),
+      product_url: 'https://www.autodoc.co.uk/car-parts/oem/a2028202301',
+      raw: { source: 'manual' },
+    })
+  })
+
+  it('rejects an empty or zero price', () => {
+    expect(() => manualPriceSnapshotRow({ snagId: 's', ipcPartId: 'p', priceGbp: '' })).toThrow(/pounds/)
+    expect(() => manualPriceSnapshotRow({ snagId: 's', ipcPartId: 'p', priceGbp: '0' })).toThrow(/pounds/)
+  })
+
+  it('records refusals and network errors and explains them', async () => {
+    const fetchImpl = vi.fn()
+      .mockResolvedValueOnce({ ok: false, status: 403 })
+      .mockRejectedValueOnce(new Error('offline'))
+    const result = await fetchAutodocOptionsForPart({ part_number: 'A1', replacement_numbers: 'A2' }, { fetchImpl })
+    expect(result.options).toEqual([])
+    expect(result.attempts).toEqual([{ partNumber: 'A1', status: 403 }, { partNumber: 'A2', status: 'error' }])
+    expect(describeEmptyAutodocResult(result.attempts)).toMatch(/refused/)
+    expect(describeEmptyAutodocResult([{ partNumber: 'A1', status: 200, found: 0 }])).toMatch(/no prices for A1/)
+    expect(describeEmptyAutodocResult([])).toMatch(/no part number/)
   })
 })
