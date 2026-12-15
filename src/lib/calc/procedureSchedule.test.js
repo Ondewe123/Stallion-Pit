@@ -27,3 +27,22 @@ describe('procedure-backed maintenance schedules', () => {
     expect(isTracked({ item: 'Brake fluid change' }, [{ item: 'Brake fluid top-up', is_active: true }])).toBe(false)
   })
 })
+
+it('turns services into distinct component jobs rather than tracking whole worksheets', () => {
+  const profile = scheduleProfile(mercedes)
+  const inspection = { id: 'a', job_key: 'wis-ap0020p0013a', title: '00.20 Inspection service every 15000 km/annually' }
+  const major = { id: 'b', job_key: 'wis-ap0020p0014a', title: '00.20 Maintenance service every 30 000 km/2 years' }
+  const rows = sourcedItems(profile, [inspection, major])
+  expect(rows).toContainEqual(expect.objectContaining({ item: 'Spark plugs — replace', km: 30000, months: 24, source: major, category: 'Engine' }))
+  expect(rows).toContainEqual(expect.objectContaining({ item: 'Coolant — replace', km: null, months: 36, source: major, category: 'Cooling' }))
+  expect(rows.filter(r => r.item === 'Tyre condition and tread — inspect')).toHaveLength(1)
+  expect(rows.some(r => /fuel filter|automatic transmission|inspection service|maintenance service/i.test(r.item))).toBe(false)
+})
+
+it('recognizes already tracked replace jobs without hiding a distinct inspection', () => {
+  const items = [{ item: 'Spark Plugs' }, { item: 'Engine Oil' }, { item: 'Oil Filter' }]
+  expect(isTracked({ item: 'Spark plugs — replace' }, items)).toBe(true)
+  expect(isTracked({ item: 'Engine oil and filter — replace' }, items)).toBe(true)
+  expect(isTracked({ item: 'Engine oil and filter — replace' }, items.slice(0, 2))).toBe(false)
+  expect(isTracked({ item: 'Spark plugs — inspect' }, items)).toBe(false)
+})

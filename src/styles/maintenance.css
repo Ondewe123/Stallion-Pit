@@ -1,0 +1,18 @@
+.maintenance-source-fold { margin-bottom: 16px; }
+.maintenance-source-fold summary, .maintenance-row-details summary { cursor: pointer; }
+.maintenance-source-fold summary { font-weight: 650; }
+.maintenance-source-fold[open] summary { margin-bottom: 8px; }
+.maintenance-tracker-item { min-width: 8ch; max-width: 22ch; white-space: normal; overflow-wrap: anywhere; }
+.maintenance-tracker-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: baseline; }
+.maintenance-row-details { font-size: 0.8rem; }
+.maintenance-row-details[open] { flex-basis: 100%; max-width: min(26rem, 70vw); }
+.maintenance-row-details dl { margin: 6px 0; white-space: normal; overflow-wrap: anywhere; }
+.maintenance-row-details dt { margin-top: 4px; color: var(--text-muted); }
+.maintenance-row-details dd { margin: 0 0 2px; }
+.maintenance-task-card summary { color: var(--accent); cursor: pointer; }
+.maintenance-task-card .maintenance-task-body { font-weight: 400; white-space: normal; overflow-wrap: anywhere; min-width: min(17rem, 65vw); max-width: 28rem; padding: 7px 0; }
+.maintenance-task-body ul { padding-inline-start: 1.15em; margin: 5px 0 8px; }
+.maintenance-task-body li + li { margin-top: 4px; }
+.maintenance-task-body p { margin: 0 0 5px; }
+.maintenance-coverage-fold { margin-top: 12px; }
+.maintenance-coverage-fold li + li { margin-top: 7px; }
