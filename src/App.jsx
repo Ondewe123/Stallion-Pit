@@ -1,4 +1,4 @@
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import { AuthProvider, useAuth } from './contexts/AuthContext'
 import { ThemeProvider } from './contexts/ThemeContext'
 import { VehicleProvider } from './contexts/VehicleContext'
@@ -9,6 +9,8 @@ import Fleet from './pages/Fleet'
 import FuelLog from './pages/FuelLog'
 import ServiceLog from './pages/ServiceLog'
 import PartsLog from './pages/PartsLog'
+import PartsStore, { partsStorePreview } from './pages/PartsStore'
+import { scanPath } from './lib/partsStore/sample'
 import ToBuy from './pages/ToBuy'
 import Maintenance from './pages/Maintenance'
 import Templates from './pages/Templates'
@@ -27,18 +29,20 @@ import ProcedureRun from './pages/ProcedureRun'
 import Wiring from './pages/Wiring'
 
 function PrivateRoute({ children }) {
+  const location = useLocation()
   const { user, loading } = useAuth()
   if (loading) return <div className="loading-screen">Loading...</div>
-  return user ? children : <Navigate to="/login" replace />
+  return user ? children : <Navigate to="/login" replace state={partsStorePreview && scanPath(location.pathname) ? { partsBox: location.pathname } : undefined} />
 }
 
 function AppRoutes() {
+  const location = useLocation()
   const { user, loading } = useAuth()
   if (loading) return <div className="loading-screen">Loading...</div>
 
   return (
     <Routes>
-      <Route path="/login" element={user ? <Navigate to="/" replace /> : <Login />} />
+      <Route path="/login" element={user ? <Navigate to={(partsStorePreview && scanPath(location.state?.partsBox)) || "/"} replace /> : <Login />} />
       <Route
         path="/"
         element={
@@ -54,6 +58,7 @@ function AppRoutes() {
         <Route path="fuel" element={<FuelLog />} />
         <Route path="service" element={<ServiceLog />} />
         <Route path="parts" element={<PartsLog />} />
+        {partsStorePreview && <Route path="parts-store/:boxId?" element={<PartsStore />} />}
         <Route path="to-buy" element={<ToBuy />} />
         <Route path="ipc" element={<Ipc />} />
         <Route path="maintenance" element={<Maintenance />} />
