@@ -34,3 +34,5 @@
  body:has(.store-sticker) .store-sticker{position:absolute;top:0;left:0;width:55mm;break-inside:avoid}
  body:has(.store-sticker){background:white}
 }
+.store-recovery{margin-block:.75rem;border-inline-start:3px solid var(--accent)}
+.store-recovery p{margin:.4rem 0 .65rem}

@@ -36,7 +36,6 @@ export default defineConfig({
   plugins: [react(), devDiagnostics()],
   define: {
     __APP_VERSION__: JSON.stringify(gitCommit()),
-    __PARTS_STORE_PREVIEW__: JSON.stringify(process.env.VERCEL_ENV === "preview" || process.env.VITE_PARTS_STORE_PREVIEW === "1"),
   },
   server: {
     host: true, // bind 0.0.0.0 so phones/devices on the same WiFi can reach the dev server
