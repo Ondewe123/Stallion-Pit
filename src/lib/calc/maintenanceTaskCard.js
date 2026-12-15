@@ -31,6 +31,8 @@ const CARDS = {
   'Brake discs — inspect': card('Inspect disc condition. Use the applicable wear limits or measuring procedure if a check is needed; do not infer replacement from the interval alone.'),
   'Seat belts and buckles — inspect': card('Inspect belts and buckles for external damage and check their operation.', ['AP91.40-P-9150Z']),
   'Cabin dust filter — replace': card('Replace the heater/ventilation dust filter using the applicable equipment and access arrangement.', ['AP83.00-P-8381EA'], ['Cabin Filter','Cabin Air Filter','Pollen Filter']),
+  'Fuel filter — replace': card('Replace the petrol fuel filter for the M111 PMS/PEC application. Follow WIS for safe fuel-system handling and check the connections for leaks after reassembly.', ['AP47.20-P-0780DB'], ['Fuel Filter', 'Fuel Filter Replacement']),
+  'Air-conditioning refrigerant level — check': card('Check refrigerant level using the W202 code 580 (TAC) procedure. Refrigerant loss is a separate leak diagnosis; do not treat this as a scheduled recharge.', ['AP83.30-P-8312DA']),
   'Underbody and engine bay — check for leaks and damage': card('Visually inspect accessible components for leaks or damage. Record findings; diagnosis and repair are separate.', ['AP00.20-P-0053BA']),
   'Front axle joints and boots — inspect': card('Inspect front axle joints for play and rubber boots for damage according to the source procedure.', ['AP33.20-P-3353BA']),
   'Steering linkage and boots — inspect': card('Check the applicable track rod/linkage joints for play and inspect their boots.', ['AP46.00-P-4653BA']),

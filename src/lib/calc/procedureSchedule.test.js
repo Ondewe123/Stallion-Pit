@@ -46,3 +46,19 @@ it('recognizes already tracked replace jobs without hiding a distinct inspection
   expect(isTracked({ item: 'Engine oil and filter — replace' }, items.slice(0, 2))).toBe(false)
   expect(isTracked({ item: 'Spark plugs — inspect' }, items)).toBe(false)
 })
+
+it('uses the verified C180 PMS and recorded 580 equipment without assuming oxygen sensor replacement', () => {
+  const actual = { ...mercedes, vin: 'ADB20201800000000', option_codes: ['305', '580'] }
+  const profile = scheduleProfile(actual)
+  const major = { id: 'b', job_key: 'wis-ap0020p0014a', title: '00.20 Maintenance service every 30 000 km/2 years' }
+  const rows = sourcedItems(profile, [major])
+  expect(scheduleProfile({ ...actual, option_codes: ['580', '305'] })).toBe(profile)
+  expect(rows).toContainEqual(expect.objectContaining({ item: 'Fuel filter — replace', km: 90000, months: 48 }))
+  expect(rows).toContainEqual(expect.objectContaining({ item: 'Air-conditioning refrigerant level — check', km: 30000, months: 24 }))
+  expect(rows).toContainEqual(expect.objectContaining({ item: 'Cabin dust filter — replace', km: 30000, months: 24 }))
+  expect(rows.some(r => /lambda|oxygen/.test(r.item))).toBe(false)
+  expect(profile.conditional.find(r => /lambda/.test(r.item)).condition).toMatch(/PMS.*catalyst/i)
+  expect(isTracked({item: 'Fuel filter — replace'}, [{item: 'Fuel Filter'}])).toBe(true)
+  expect(isTracked({item: 'Fuel filter — replace'}, [{item: 'Fuel Filter Inspection'}])).toBe(false)
+  expect(sourcedItems(scheduleProfile({ ...actual, engine_code: 'M111.921', option_codes: ['581'] }), [major]).some(r => /fuel filter|refrigerant/.test(r.item))).toBe(false)
+})
