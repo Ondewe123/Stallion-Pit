@@ -2,10 +2,11 @@ import { useState, useEffect, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useVehicle } from '../contexts/VehicleContext'
 import { supabase } from '../lib/supabase'
-import { DUE_SOON_KM, DUE_SOON_DAYS, addMonths, evaluate, computeNextDue, byUrgency } from '../lib/calc/maintenance'
-import { localToday } from '../lib/dates'
+import { DUE_SOON_KM, DUE_SOON_DAYS, evaluate, computeNextDue, byUrgency } from '../lib/calc/maintenance'
 import { useSubView } from '../lib/useSubView'
 import ProcedureSchedule from '../components/ProcedureSchedule'
+import { isTracked, linkedMaintenanceOrders, maintenanceCategory } from '../lib/calc/procedureSchedule'
+import '../styles/maintenance.css'
 
 const PRIORITY = { 1: { label: 'Critical', badge: 'badge-red' }, 2: { label: 'High', badge: 'badge-amber' }, 3: { label: 'Normal', badge: 'badge-gold' }, 4: { label: 'Low', badge: 'badge' } }
 const DIFF_BADGE = { Easy: 'badge-green', Moderate: 'badge-gold', Hard: 'badge-amber', Pro: 'badge-red' }
@@ -182,7 +183,7 @@ function VehicleMaintenance({ activeVehicle }) {
     if (!activeVehicle) return
     setLoading(true)
     const [{ data: rows, error: scheduleError }, { data: f }, { data: s }] = await Promise.all([
-      supabase.from('maintenance_schedules').select('*').eq('vehicle_id', activeVehicle.id)
+      supabase.from('maintenance_schedules').select('*,work_order_schedule_items(work_orders(id,vehicle_id,status,completed_at))').eq('vehicle_id', activeVehicle.id)
         .order('next_due_odometer', { ascending: true, nullsFirst: false }),
       supabase.from('fuel_logs').select('odometer_km').eq('vehicle_id', activeVehicle.id)
         .order('odometer_km', { ascending: false }).limit(1),
@@ -199,7 +200,7 @@ function VehicleMaintenance({ activeVehicle }) {
   useEffect(() => { fetchData() }, [fetchData])
 
   const clean = (form) => {
-    const out = { ...form }
+    const out = Object.fromEntries(Object.keys(EMPTY_FORM).map(k => [k, form[k]]))
     Object.keys(out).forEach(k => { if (out[k] === '') out[k] = null })
     out.vehicle_id = activeVehicle.id
     return computeNextDue(out)
@@ -227,15 +228,35 @@ function VehicleMaintenance({ activeVehicle }) {
     await fetchData()
   }
 
-  const handleMarkDone = async (item) => {
-    const today = localToday()
-    const patch = { last_done_odometer: currentOdo || item.last_done_odometer, last_done_date: today }
-    if (item.distance_interval_km && currentOdo) patch.next_due_odometer = currentOdo + Number(item.distance_interval_km)
-    if (item.time_interval_months) patch.next_due_date = addMonths(today, item.time_interval_months)
+  const startWork = item => {
+    const open = linkedMaintenanceOrders(item).find(wo => ['Open', 'In Progress'].includes(wo.status))
+    navigate('/work-orders', { state: open
+      ? { openJob: open.id }
+      : { newFromSchedule: { id: item.id, vehicleId: activeVehicle.id, title: item.item, category: maintenanceCategory(item) } } })
+  }
+
+  const draftFromProcedure = rule => ({
+    ...EMPTY_FORM, item: rule.item, category: rule.category,
+    distance_interval_km: rule.km ?? '', time_interval_months: rule.months,
+    notes: `Source: ${rule.reference} · ${rule.source.title}`,
+  })
+
+  const trackComponents = async rules => {
+    setSaving(true)
     setListError(null)
-    const { error: e } = await supabase.from('maintenance_schedules').update(patch).eq('id', item.id)
-    if (e) setListError('Could not mark ' + item.item + ' done: ' + e.message)
-    await fetchData()
+    try {
+      // Recheck visible existing items immediately before adding; never reset their
+      // intervals or write a last-done / next-due anchor as part of importing.
+      const { data, error } = await supabase.from('maintenance_schedules').select('item,is_active')
+        .eq('vehicle_id', activeVehicle.id)
+      if (error) { setListError('Could not check existing reminders. Nothing was added.'); return }
+      const pending = rules.filter(rule => !isTracked(rule, data || []))
+      if (!pending.length) return
+      const { error: insertError } = await supabase.from('maintenance_schedules')
+        .insert(pending.map(rule => clean(draftFromProcedure(rule))))
+      if (insertError) setListError('Could not add the component jobs: ' + insertError.message)
+      else await fetchData()
+    } finally { setSaving(false) }
   }
 
   const evaluated = items
@@ -325,12 +346,9 @@ function VehicleMaintenance({ activeVehicle }) {
       )}
 
       <ProcedureSchedule key={activeVehicle.id} vehicle={activeVehicle} items={items}
-        loading={loading} trackerUnavailable={scheduleReadFailed} onTrack={rule => {
-          setDraft({ vehicleId: activeVehicle.id, form: {
-            ...EMPTY_FORM, item: rule.item, category: rule.category,
-            distance_interval_km: rule.km ?? '', time_interval_months: rule.months,
-            notes: `Source: ${rule.reference} · ${rule.source.title}`,
-          } })
+        loading={loading} trackerUnavailable={scheduleReadFailed} saving={saving}
+        onTrackAll={trackComponents} onTrack={rule => {
+          setDraft({ vehicleId: activeVehicle.id, form: draftFromProcedure(rule) })
           setView('add')
         }} />
       {loading ? (
@@ -345,10 +363,11 @@ function VehicleMaintenance({ activeVehicle }) {
           <div style={{ fontSize: 12, color: 'var(--text-faint)', padding: '0 0 8px 2px' }}>
             Sorted by most due first — overdue, then soonest (km or date, whichever comes first)
           </div>
-          <table className="data-table">
+          <table className="data-table maintenance-tracker">
             <thead>
               <tr>
                 <th>Item</th>
+                <th>Category</th>
                 <th>Priority</th>
                 <th>Interval</th>
                 <th>Next Due</th>
@@ -369,18 +388,14 @@ function VehicleMaintenance({ activeVehicle }) {
                   it.next_due_date || null,
                 ].filter(Boolean).join(' · ') || '—'
                 const pri = PRIORITY[it.priority] || PRIORITY[3]
+                const orders = linkedMaintenanceOrders(it)
+                const history = orders.filter(wo => wo.status === 'Closed').sort((a,b) => (b.completed_at || '').localeCompare(a.completed_at || ''))
+                const jobLabel = orders.some(wo => ['Open','In Progress'].includes(wo.status)) ? 'Open work order' : 'New work order'
                 return (
                   <tr key={it.id}>
-                    <td className="primary">
-                      {it.item}
-                      {it.category && <div style={{ fontSize: 11, color: 'var(--text-faint)' }}>{it.category}</div>}
-                      {it.parts_needed && <div style={{ fontSize: 11, color: 'var(--text-faint)' }}>🔧 {it.parts_needed}</div>}
-                      {it.torque_spec && <div style={{ fontSize: 11, color: 'var(--text-faint)' }}>🔩 {it.torque_spec}</div>}
-                    </td>
-                    <td>
-                      <span className={`badge ${pri.badge}`}>{pri.label}</span>
-                      {it.diy_difficulty && <div style={{ marginTop: 4 }}><span className={`badge ${DIFF_BADGE[it.diy_difficulty] || 'badge'}`}>{it.diy_difficulty}</span></div>}
-                    </td>
+                    <td className="primary maintenance-tracker-item">{it.item}</td>
+                    <td>{maintenanceCategory(it)}</td>
+                    <td><span className={`badge ${pri.badge}`}>{pri.label}</span></td>
                     <td className="mono" style={{ fontSize: 12 }}>{interval}</td>
                     <td className="mono" style={{ fontSize: 12 }}>{nextDue}</td>
                     <td style={{ fontSize: 12 }}>
@@ -390,17 +405,28 @@ function VehicleMaintenance({ activeVehicle }) {
                     </td>
                     <td><span className={`badge ${meta.badge}`}>{meta.label}</span></td>
                     <td>
-                      <div className="row-actions">
-                        <button className="row-btn" onClick={() => handleMarkDone(it)}>Mark Done</button>
-                        <button className="row-btn" onClick={() => { setSelected(it); setView('edit') }}>Edit</button>
-                        {deleteConfirm === it.id ? (
-                          <>
-                            <button className="row-btn row-btn-danger" onClick={() => handleDelete(it.id)}>Confirm</button>
-                            <button className="row-btn" onClick={() => setDeleteConfirm(null)}>Cancel</button>
-                          </>
-                        ) : (
-                          <button className="row-btn row-btn-danger" onClick={() => setDeleteConfirm(it.id)}>Delete</button>
-                        )}
+                      <div className="maintenance-tracker-actions">
+                        <button className="row-btn" onClick={() => startWork(it)}>{jobLabel}</button>
+                        <details className="maintenance-row-details">
+                          <summary>Details</summary>
+                          <dl>
+                            {(it.last_done_date || it.last_done_odometer != null) && <>
+                              <dt>Last done</dt><dd>{[it.last_done_date, it.last_done_odometer != null
+                                ? `${Number(it.last_done_odometer).toLocaleString()} km` : null].filter(Boolean).join(' · ')}</dd>
+                            </>}
+                            {[[it.parts_needed, 'Parts'], [it.consumables_needed, 'Consumables'], [it.torque_spec, 'Torque'],
+                              [it.diy_difficulty, 'Difficulty'], [it.notes, 'Notes']].filter(([value]) => value)
+                              .map(([value, label]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+                          </dl>
+                          <div className="row-actions">
+                            {history[0] && <button className="row-btn" onClick={() => navigate('/work-orders', { state: { openJob: history[0].id } })}>Last completed order</button>}
+                            <button className="row-btn" onClick={() => { setSelected(it); setView('edit') }}>Edit</button>
+                            {orders.length === 0 && (deleteConfirm === it.id ? <>
+                              <button className="row-btn row-btn-danger" onClick={() => handleDelete(it.id)}>Confirm delete</button>
+                              <button className="row-btn" onClick={() => setDeleteConfirm(null)}>Cancel</button>
+                            </> : <button className="row-btn row-btn-danger" onClick={() => setDeleteConfirm(it.id)}>Delete</button>)}
+                          </div>
+                        </details>
                       </div>
                     </td>
                   </tr>

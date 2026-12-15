@@ -48,7 +48,7 @@ function HeaderForm({ initial, onSave, saving }) {
         <div className="form-group"><label>Target date</label><input type="date" value={form.target_date || ''} onChange={e => set('target_date', e.target.value)} /></div>
       </div>
       <div className="form-row-2">
-        <div className="form-group"><label>Odometer (km)</label><input type="number" value={form.odometer_km || ''} onChange={e => set('odometer_km', e.target.value)} placeholder="current if blank" /></div>
+        <div className="form-group"><label>Odometer (km)</label><input type="number" value={form.odometer_km || ''} onChange={e => set('odometer_km', e.target.value)} placeholder="record actual km when known" /></div>
         <div className="form-group"><label>Category</label><input value={form.category || ''} onChange={e => set('category', e.target.value)} placeholder="Major Service, Repair…" /></div>
       </div>
       <div className="form-row-2">
@@ -73,6 +73,10 @@ function HeaderForm({ initial, onSave, saving }) {
 
 export default function WorkOrders() {
   const { activeVehicle } = useVehicle()
+  return <VehicleWorkOrders key={activeVehicle?.id ?? 'no-car'} activeVehicle={activeVehicle} />
+}
+
+function VehicleWorkOrders({ activeVehicle }) {
   const navigate = useNavigate()
   const location = useLocation()
   const [orders, setOrders] = useState([])
@@ -87,6 +91,8 @@ export default function WorkOrders() {
   const [error, setError] = useState(null)
   const [partForm, setPartForm] = useState(null)    // { ...EMPTY_PART, id? } | null
   const [closeConfirm, setCloseConfirm] = useState(false)
+  const [completion, setCompletion] = useState(null)
+  const [pendingSchedule, setPendingSchedule] = useState(null)
   const [ipcAddOpen, setIpcAddOpen] = useState(false)
   const [pendingSnag, setPendingSnag] = useState(null) // from Snags "create work order"
   const [pendingSnagTitle, setPendingSnagTitle] = useState('')
@@ -112,8 +118,8 @@ export default function WorkOrders() {
   const openEditor = useCallback(async (woId, viewOpts) => {
     setError(null); setCloseConfirm(false); setPartForm(null)
     const [{ data: woRow, error: eWo }, { data: sch, error: eSch }, { data: sn, error: eSn }] = await Promise.all([
-      supabase.from('work_orders').select('*, work_order_parts(*), work_order_schedule_items(maintenance_schedule_id)').eq('id', woId).single(),
-      supabase.from('maintenance_schedules').select('id, item, distance_interval_km, time_interval_months, last_done_odometer, last_done_date').eq('vehicle_id', activeVehicle.id).order('item'),
+      supabase.from('work_orders').select('*, work_order_parts(*), work_order_schedule_items(maintenance_schedule_id)').eq('id', woId).eq('vehicle_id', activeVehicle.id).single(),
+      supabase.from('maintenance_schedules').select('id, item, category, is_active, distance_interval_km, time_interval_months, last_done_odometer, last_done_date').eq('vehicle_id', activeVehicle.id).order('item'),
       supabase.from('snags').select('id, title, status, work_order_id').eq('vehicle_id', activeVehicle.id).order('reported_at', { ascending: false }),
     ])
     const loadError = eWo || eSch || eSn
@@ -135,11 +141,26 @@ export default function WorkOrders() {
       if (e) { setError(e.message); setSaving(false); return }
       setSaving(false); await openEditor(wo.id)
     } else {
+      if (pendingSchedule) {
+        const { data: schedule, error } = await supabase.from('maintenance_schedules')
+          .select('id,is_active').eq('id', pendingSchedule.id).eq('vehicle_id', activeVehicle.id).single()
+        if (error || !schedule || schedule.is_active === false) {
+          setError('This maintenance item is no longer active for this vehicle. Open it again from Maintenance Schedule.')
+          setSaving(false)
+          return
+        }
+      }
       const { data, error: e } = await supabase.from('work_orders').insert([{ ...clean(headerPayload(form)), status: 'Open', vehicle_id: activeVehicle.id }]).select('id').single()
       if (e) { setError(e.message); setSaving(false); return }
       // the WO now exists: run both follow-ups, then clear the pending snag state either way so
       // it can't leak into the next "+ New Job"
       const problems = []
+      if (pendingSchedule) {
+        const { error: scheduleError } = await supabase.from('work_order_schedule_items')
+          .insert([{ work_order_id: data.id, maintenance_schedule_id: pendingSchedule.id }])
+        if (scheduleError) problems.push('linking the maintenance item failed (' + scheduleError.message + ') — link it below before closing')
+        setPendingSchedule(null)
+      }
       if (pendingSnag) {
         const { error: snagError } = await supabase.from('snags').update({ work_order_id: data.id }).eq('id', pendingSnag)
         if (snagError) problems.push('linking the snag failed (' + snagError.message + ') — link it below')
@@ -208,6 +229,7 @@ export default function WorkOrders() {
   // is safe — the service log is found and updated (not re-inserted), fitted parts already copied
   // are skipped or re-linked, and the schedule/snag/WO patches just set the same values again.
   const executeClose = async () => {
+    if (saving || (linkedSchedules().length && completion?.jobId !== wo.id)) return
     setSaving(true); setError(null)
     const fail = async (msg) => { setCloseConfirm(false); await reopenWithError(wo.id, 'Close stopped — ' + msg + '. Anything already saved is kept; press Close job again to finish.') }
     try {
@@ -219,7 +241,10 @@ export default function WorkOrders() {
         serviceLogId = prior?.[0]?.id || null
       }
       let plan
-      try { plan = buildClosePlan({ ...wo, service_log_id: serviceLogId }, wo.work_order_parts || [], linkedSchedules(), linkedSnags(), currentOdo, today()) }
+      try {
+        plan = buildClosePlan({ ...wo, service_log_id: serviceLogId }, wo.work_order_parts || [],
+          linkedSchedules(), linkedSnags(), currentOdo, today(), linkedSchedules().length ? completion : null)
+      }
       catch (e) { return await fail(e.message) }
 
       // 1. service log (labour only), linked to the WO straight away so a retry finds it;
@@ -273,7 +298,10 @@ export default function WorkOrders() {
       // 5. WO closed — last, so a mid-way failure leaves it open and re-runnable
       const { error: e5 } = await supabase.from('work_orders').update({ ...plan.woUpdate.patch, service_log_id: serviceLogId }).eq('id', wo.id)
       if (e5) return await fail('Closing the work order: ' + e5.message)
+      setCompletion(null)
       setCloseConfirm(false); await openEditor(wo.id)
+      if (linkedSchedules().length > plan.scheduleUpdates.length)
+        setError('Job logged. A newer maintenance completion was kept unchanged.')
     } catch (e) {
       await fail('Unexpected error: ' + (e?.message || e))
     } finally {
@@ -295,35 +323,43 @@ export default function WorkOrders() {
   // entry point from Snags: ?create + state.snag
   useEffect(() => {
     const st = location.state
-    if (st?.newFromSnag && view === 'list' && !loading) {
+    if (st?.newFromSchedule?.id && st.newFromSchedule.vehicleId === activeVehicle?.id && view === 'list' && !loading) {
+      clearPendingSnag()
+      setPendingSchedule(st.newFromSchedule)
+      setWo(null)
+      setView('editor', { replace: true })
+    } else if (st?.newFromSnag && view === 'list' && !loading) {
+      setPendingSchedule(null)
       setPendingSnag(st.newFromSnag.id)
       setPendingSnagTitle(st.newFromSnag.title || '')
       setPendingSnagIpcParts(st.newFromSnag.ipcParts || [])
       setWo(null)
       setView('editor', { replace: true }) // replaces this entry (and clears the one-shot state), so Back returns to Snags
     }
-  }, [location, view, loading, setView])
+  }, [location, view, loading, setView, activeVehicle?.id])
 
   // ───────── editor ─────────
   if (view === 'editor') {
     const parts = wo?.work_order_parts || []
     const partsTotal = parts.filter(p => p.status === 'Fitted').reduce((s, p) => s + Number(p.total_cost_kes || 0), 0)
     const isClosed = wo?.status === 'Closed' || wo?.status === 'Cancelled'
-    const draftTitle = pendingSnag ? `Fix: ${pendingSnagTitle}` : ''
+    const draftTitle = pendingSchedule?.title ?? (pendingSnag ? `Fix: ${pendingSnagTitle}` : '')
+    const scheduleLinks = linkedSchedules()
+    const distanceRequired = scheduleLinks.some(item => Number(item.distance_interval_km) > 0)
     return (
       <div className="page">
         <div className="page-header">
-          <button className="row-btn" onClick={() => { setWo(null); setIpcAddOpen(false); setView('list'); fetchList() }} style={{ marginBottom: 8 }}>← Back</button>
+          <button className="row-btn" onClick={() => { setWo(null); setPendingSchedule(null); clearPendingSnag(); setIpcAddOpen(false); setView('list'); fetchList() }} style={{ marginBottom: 8 }}>← Back</button>
           <h2>{wo?.id ? wo.title : 'New Work Order'} {wo?.id && <span className={`badge ${STATUS_BADGE[wo.status]}`}>{wo.status}</span>}</h2>
           <p className="page-sub">{activeVehicle.name} · {activeVehicle.year} {activeVehicle.make} {activeVehicle.model}{currentOdo ? ` · now ${currentOdo.toLocaleString()} km` : ''}</p>
         </div>
         {error && <div className="form-error">{error}</div>}
 
-        <HeaderForm initial={wo?.id ? wo : { ...EMPTY_WO, title: draftTitle }} onSave={saveHeader} saving={saving} />
+        <HeaderForm initial={wo?.id ? wo : { ...EMPTY_WO, title: draftTitle, category: pendingSchedule?.category === '—' ? '' : pendingSchedule?.category }} onSave={saveHeader} saving={saving} />
 
         {!wo?.id ? (
           <p className="page-sub">
-            Save the job to add parts, link snags and schedule items, and close it.
+            {pendingSchedule ? 'Saving this job links it to the maintenance item. Close the job only after the work is done.' : 'Save the job to add parts, link snags and schedule items, and close it.'}
             {pendingSnagIpcParts.length > 0 ? ` ${pendingSnagIpcParts.length} IPC part(s) will be added as planned parts.` : ''}
           </p>
         ) : (
@@ -334,12 +370,27 @@ export default function WorkOrders() {
                 <div className="card-label">Status</div>
                 <div className="row-actions" style={{ marginTop: 8, flexWrap: 'wrap' }}>
                   {wo.status === 'Open' && <button className="row-btn" onClick={() => setStatus('In Progress')}>Start (In Progress)</button>}
-                  <button className="btn-primary" style={{ width: 'auto', padding: '8px 20px' }} onClick={() => setCloseConfirm(true)}>Close job →</button>
+                  <button className="btn-primary" style={{ width: 'auto', padding: '8px 20px' }} onClick={() => {
+                    if (completion?.jobId !== wo.id)
+                      setCompletion({ jobId: wo.id, date: today(), odometer: wo.odometer_km ?? '' })
+                    setCloseConfirm(true)
+                  }}>Close job →</button>
                   <button className="row-btn row-btn-danger" onClick={() => setStatus('Cancelled')}>Cancel job</button>
                 </div>
                 {closeConfirm && (
                   <div style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--border)' }}>
                     <p>Closing will record <strong>KES {kes(wo.labour_cost_kes || 0)} labour</strong> to the Service Log, fit <strong>{parts.filter(p => p.status === 'Fitted').length}</strong> part(s), complete <strong>{linkedSchedules().length}</strong> schedule item(s), and resolve <strong>{linkedSnags().length}</strong> snag(s).</p>
+                    {scheduleLinks.length > 0 && <>
+                      <p className="page-sub">Completing: {scheduleLinks.map(item => item.item).join(', ')}</p>
+                      <div className="form-row-2">
+                        <label>Actual completion date<input type="date" max={today()} value={completion?.date ?? ''}
+                          onChange={e => { const date = e.target.value; setCompletion(previous => ({ ...previous, date })) }} /></label>
+                        <label>Actual odometer in km{distanceRequired ? ' (required)' : ' (optional)'}
+                          <input type="number" min="0" step="1" value={completion?.odometer ?? ''}
+                            onChange={e => { const odometer = e.target.value; setCompletion(previous => ({ ...previous, odometer })) }} />
+                        </label>
+                      </div>
+                    </>}
                     <div className="row-actions">
                       <button className="btn-primary" style={{ width: 'auto', padding: '8px 20px' }} onClick={executeClose} disabled={saving}>{saving ? 'Closing…' : 'Confirm close'}</button>
                       <button className="row-btn" onClick={() => setCloseConfirm(false)}>Cancel</button>
@@ -354,7 +405,7 @@ export default function WorkOrders() {
             <h3 style={{ marginTop: 8 }}>Schedule items serviced</h3>
             {schedules.length === 0 ? <p className="page-sub">No schedule items on this vehicle.</p> : (
               <div className="row-actions" style={{ flexWrap: 'wrap', gap: 8, marginBottom: 16 }}>
-                {schedules.map(s => (
+                {schedules.filter(s => s.is_active !== false || linkedScheduleIds.has(s.id)).map(s => (
                   <button key={s.id} className={`row-btn ${linkedScheduleIds.has(s.id) ? 'vehicle-tab-active' : ''}`} disabled={isClosed} onClick={() => toggleSchedule(s.id)}>
                     {linkedScheduleIds.has(s.id) ? '✓ ' : '+ '}{s.item}
                   </button>
