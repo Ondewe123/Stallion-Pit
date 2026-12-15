@@ -4,7 +4,9 @@ import { useVehicle } from '../contexts/VehicleContext'
 import { supabase } from '../lib/supabase'
 import { DUE_SOON_KM, DUE_SOON_DAYS, evaluate, computeNextDue, recomputeMaintenanceEdit, byUrgency } from '../lib/calc/maintenance'
 import { useSubView } from '../lib/useSubView'
-import ProcedureSchedule from '../components/ProcedureSchedule'
+import ProcedureSchedule, { useProcedureSchedule } from '../components/ProcedureSchedule'
+import MaintenanceTaskCard from '../components/MaintenanceTaskCard'
+import { findTaskCard } from '../lib/calc/maintenanceTaskCard'
 import { isTracked, linkedMaintenanceOrders, maintenanceCategory } from '../lib/calc/procedureSchedule'
 import '../styles/maintenance.css'
 
@@ -175,6 +177,7 @@ export default function Maintenance() {
 }
 
 function VehicleMaintenance({ activeVehicle }) {
+  const reference = useProcedureSchedule(activeVehicle)
   const navigate = useNavigate()
   const [items, setItems] = useState([])
   const [currentOdo, setCurrentOdo] = useState(0)
@@ -354,7 +357,7 @@ function VehicleMaintenance({ activeVehicle }) {
         </div>
       )}
 
-      <ProcedureSchedule key={activeVehicle.id} vehicle={activeVehicle} items={items}
+      <ProcedureSchedule reference={reference} items={items}
         loading={loading} trackerUnavailable={scheduleReadFailed} saving={saving}
         onTrackAll={trackComponents} onTrack={rule => {
           setDraft({ vehicleId: activeVehicle.id, form: draftFromProcedure(rule) })
@@ -402,7 +405,7 @@ function VehicleMaintenance({ activeVehicle }) {
                 const jobLabel = orders.some(wo => ['Open','In Progress'].includes(wo.status)) ? 'Open work order' : 'New work order'
                 return (
                   <tr key={it.id}>
-                    <td className="primary maintenance-tracker-item">{it.item}</td>
+                    <td className="primary maintenance-tracker-item"><MaintenanceTaskCard label={it.item} card={findTaskCard(reference.cards, it)} /></td>
                     <td>{maintenanceCategory(it)}</td>
                     <td><span className={`badge ${pri.badge}`}>{pri.label}</span></td>
                     <td className="mono" style={{ fontSize: 12 }}>{interval}</td>

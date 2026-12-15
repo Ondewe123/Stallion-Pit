@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
-import { isTracked, scheduleProfile, sourcedItems } from '../lib/calc/procedureSchedule'
+import { isTracked, scheduleProfile } from '../lib/calc/procedureSchedule'
+import { findTaskCard, procedureKeys, resolveTaskCards } from '../lib/calc/maintenanceTaskCard'
+import MaintenanceTaskCard from './MaintenanceTaskCard'
 
-export default function ProcedureSchedule({ vehicle, items, onTrack, onTrackAll, loading, trackerUnavailable, saving }) {
+export function useProcedureSchedule(vehicle) {
   const profile = scheduleProfile(vehicle)
   const [result, setResult] = useState(null)
   useEffect(() => {
@@ -11,8 +13,8 @@ export default function ProcedureSchedule({ vehicle, items, onTrack, onTrackAll,
     let alive = true
     const query = async () => {
       try {
-        const { data, error } = await supabase.from('procedures').select('id,job_key,title,status')
-          .eq('vehicle_id', vehicle.id).in('job_key', profile.rules.map(r => r.key))
+        const { data, error } = await supabase.from('procedures').select('id,job_key,title,summary,status')
+          .eq('vehicle_id', vehicle.id).in('job_key', procedureKeys(profile))
         if (alive) setResult(error ? { error: true } : { rows: data || [] })
       } catch {
         if (alive) setResult({ error: true })
@@ -20,10 +22,15 @@ export default function ProcedureSchedule({ vehicle, items, onTrack, onTrackAll,
     }
     query()
     return () => { alive = false }
-  }, [profile, vehicle.id])
+  }, [profile, vehicle?.id])
+  return { profile, result, cards: resolveTaskCards(profile, result?.rows ?? []) }
+}
+
+export default function ProcedureSchedule({ reference, items, onTrack, onTrackAll, loading, trackerUnavailable, saving }) {
+  const { profile, result, cards } = reference
 
   if (!profile) return null
-  const rows = sourcedItems(profile, result?.rows ?? [])
+  const rows = cards.map(card => card.rule)
   const untracked = rows.filter(rule => !isTracked(rule, items))
   return (
     <details className="card maintenance-source-fold" aria-labelledby="procedure-schedule-title">
@@ -46,7 +53,7 @@ export default function ProcedureSchedule({ vehicle, items, onTrack, onTrackAll,
             <tbody>
               {rows.map(rule => (
                 <tr key={rule.item}>
-                  <td className="primary">{rule.item}</td>
+                  <td className="primary"><MaintenanceTaskCard label={rule.item} card={findTaskCard(cards, rule)} /></td>
                   <td>{rule.category}</td>
                   <td>{[rule.km && `${rule.km.toLocaleString()} km`, rule.months && `${rule.months} months`].filter(Boolean).join(' or ')}</td>
                   <td><Link to="/procedures" state={{ viewStack: [`p:${rule.source.id}`] }}>{rule.reference}</Link></td>
