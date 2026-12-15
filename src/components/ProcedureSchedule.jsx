@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
-import { isTracked, scheduleProfile, sourcedItems } from '../lib/calc/procedureSchedule'
+import { isTracked, scheduleProfile } from '../lib/calc/procedureSchedule'
+import { findTaskCard, procedureKeys, resolveTaskCards } from '../lib/calc/maintenanceTaskCard'
+import MaintenanceTaskCard from './MaintenanceTaskCard'
 
-export default function ProcedureSchedule({ vehicle, items, onTrack, loading, trackerUnavailable }) {
+export function useProcedureSchedule(vehicle) {
   const profile = scheduleProfile(vehicle)
   const [result, setResult] = useState(null)
   useEffect(() => {
@@ -11,8 +13,8 @@ export default function ProcedureSchedule({ vehicle, items, onTrack, loading, tr
     let alive = true
     const query = async () => {
       try {
-        const { data, error } = await supabase.from('procedures').select('id,job_key,title,status')
-          .eq('vehicle_id', vehicle.id).in('job_key', profile.rules.map(r => r.key))
+        const { data, error } = await supabase.from('procedures').select('id,job_key,title,summary,status')
+          .eq('vehicle_id', vehicle.id).in('job_key', procedureKeys(profile))
         if (alive) setResult(error ? { error: true } : { rows: data || [] })
       } catch {
         if (alive) setResult({ error: true })
@@ -20,26 +22,39 @@ export default function ProcedureSchedule({ vehicle, items, onTrack, loading, tr
     }
     query()
     return () => { alive = false }
-  }, [profile, vehicle.id])
+  }, [profile, vehicle?.id])
+  return { profile, result, cards: resolveTaskCards(profile, result?.rows ?? []) }
+}
+
+export default function ProcedureSchedule({ reference, items, onTrack, onTrackAll, loading, trackerUnavailable, saving }) {
+  const { profile, result, cards } = reference
 
   if (!profile) return null
-  const rows = sourcedItems(profile, result?.rows ?? [])
+  const rows = cards.map(card => card.rule)
+  const untracked = rows.filter(rule => !isTracked(rule, items))
   return (
-    <section className="card" aria-labelledby="procedure-schedule-title" style={{ marginBottom: 16 }}>
-      <h3 id="procedure-schedule-title" style={{ margin: '0 0 6px' }}>Service intervals from Procedures</h3>
+    <details className="card maintenance-source-fold" aria-labelledby="procedure-schedule-title">
+      <summary id="procedure-schedule-title">Component jobs from Procedures{rows.length > 0 && ` · ${rows.length}`}</summary>
       <p className="page-sub" style={{ marginBottom: 12 }}>{profile.note}</p>
       {!result ? <p>Checking the vehicle’s procedures…</p> : result.error ? (
         <p>Could not load the source procedures. Your tracked reminders are unchanged.</p>
       ) : !rows.length ? (
         <p>No matching interval source was found. No reminder was added.</p>
       ) : (
-        <div className="table-wrapper">
+        <>
+          {onTrackAll && !trackerUnavailable && !loading && untracked.length > 0 && (
+            <p><button className="row-btn" type="button" disabled={saving} onClick={() => onTrackAll(untracked)}>
+              {saving ? 'Adding…' : `Track ${untracked.length} untracked jobs`}
+            </button>{' '}<small>No due date until completion or a due target is recorded.</small></p>
+          )}
+          <div className="table-wrapper">
           <table className="data-table">
-            <thead><tr><th>Service</th><th>Interval</th><th>Source</th><th>Reminder</th></tr></thead>
+            <thead><tr><th>Component job</th><th>Category</th><th>Interval</th><th>Source</th><th>Reminder</th></tr></thead>
             <tbody>
               {rows.map(rule => (
-                <tr key={rule.key}>
-                  <td className="primary">{rule.item}</td>
+                <tr key={rule.item}>
+                  <td className="primary"><MaintenanceTaskCard label={rule.item} card={findTaskCard(cards, rule)} /></td>
+                  <td>{rule.category}</td>
                   <td>{[rule.km && `${rule.km.toLocaleString()} km`, rule.months && `${rule.months} months`].filter(Boolean).join(' or ')}</td>
                   <td><Link to="/procedures" state={{ viewStack: [`p:${rule.source.id}`] }}>{rule.reference}</Link></td>
                   <td>{loading ? 'Checking…' : trackerUnavailable ? 'Unavailable' : isTracked(rule, items) ? 'Tracked' : (
@@ -50,8 +65,28 @@ export default function ProcedureSchedule({ vehicle, items, onTrack, loading, tr
             </tbody>
           </table>
           {rows.length < profile.rules.length && <p className="page-sub">A source is missing or has changed; its interval is not shown.</p>}
-        </div>
+          </div>
+        </>
       )}
-    </section>
+      {profile.sourceAudit && (
+        <details className="maintenance-coverage-fold">
+          <summary>Mercedes programme and source coverage</summary>
+          <ul>{profile.sourceAudit.map(entry => (
+            <li key={entry.title}>{entry.href ? <a href={entry.href} target="_blank" rel="noreferrer">{entry.title}</a> : <strong>{entry.title}</strong>}
+              <br />{entry.detail}</li>
+          ))}</ul>
+        </details>
+      )}
+      {[['Mercedes tasks: verify equipment, conditions or cadence', profile.conditional],
+        ['Mercedes worksheet entries not adopted for this car', profile.excluded],
+        ['Owner preventive maintenance (not a factory interval)', profile.owner]].map(([label, entries]) => entries?.length > 0 && (
+        <details key={label} className="maintenance-coverage-fold">
+          <summary>{label} · {entries.length}</summary>
+          <ul>{entries.map(entry => (
+            <li key={entry.item}><strong>{entry.item}</strong>{entry.basis && <small> ({entry.basis})</small>}<br />{entry.condition}</li>
+          ))}</ul>
+        </details>
+      ))}
+    </details>
   )
 }

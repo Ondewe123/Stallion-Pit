@@ -5,7 +5,10 @@ import { supabase } from '../lib/supabase'
 import { DUE_SOON_KM, DUE_SOON_DAYS, addMonths, evaluate, computeNextDue, byUrgency } from '../lib/calc/maintenance'
 import { localToday } from '../lib/dates'
 import { useSubView } from '../lib/useSubView'
-import ProcedureSchedule from '../components/ProcedureSchedule'
+import ProcedureSchedule, { useProcedureSchedule } from '../components/ProcedureSchedule'
+import MaintenanceTaskCard from '../components/MaintenanceTaskCard'
+import { findTaskCard } from '../lib/calc/maintenanceTaskCard'
+import '../styles/maintenance.css'
 
 const PRIORITY = { 1: { label: 'Critical', badge: 'badge-red' }, 2: { label: 'High', badge: 'badge-amber' }, 3: { label: 'Normal', badge: 'badge-gold' }, 4: { label: 'Low', badge: 'badge' } }
 const DIFF_BADGE = { Easy: 'badge-green', Moderate: 'badge-gold', Hard: 'badge-amber', Pro: 'badge-red' }
@@ -165,6 +168,7 @@ export default function Maintenance() {
 }
 
 function VehicleMaintenance({ activeVehicle }) {
+  const reference = useProcedureSchedule(activeVehicle)
   const navigate = useNavigate()
   const [items, setItems] = useState([])
   const [currentOdo, setCurrentOdo] = useState(0)
@@ -324,7 +328,7 @@ function VehicleMaintenance({ activeVehicle }) {
         </div>
       )}
 
-      <ProcedureSchedule key={activeVehicle.id} vehicle={activeVehicle} items={items}
+      <ProcedureSchedule reference={reference} items={items}
         loading={loading} trackerUnavailable={scheduleReadFailed} onTrack={rule => {
           setDraft({ vehicleId: activeVehicle.id, form: {
             ...EMPTY_FORM, item: rule.item, category: rule.category,
@@ -372,7 +376,7 @@ function VehicleMaintenance({ activeVehicle }) {
                 return (
                   <tr key={it.id}>
                     <td className="primary">
-                      {it.item}
+                      <MaintenanceTaskCard label={it.item} card={findTaskCard(reference.cards, it)} />
                       {it.category && <div style={{ fontSize: 11, color: 'var(--text-faint)' }}>{it.category}</div>}
                       {it.parts_needed && <div style={{ fontSize: 11, color: 'var(--text-faint)' }}>🔧 {it.parts_needed}</div>}
                       {it.torque_spec && <div style={{ fontSize: 11, color: 'var(--text-faint)' }}>🔩 {it.torque_spec}</div>}
