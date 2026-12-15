@@ -55,6 +55,18 @@ Tables: compact rows, sticky headers where useful, numeric alignment, status adj
 Forms: multi-column desktop layout for related fields, progressive collapse.
 Detail: expandable rows, side panels, or drawers when they preserve context.
 
+## Reuse the existing interface
+Use Parts Log as the reference for catalogues and forms, Maintenance Schedule
+for tracked work, and Dashboard for dashboard-only exceptions. Copy shared
+markup and tokens from the nearest existing screen before adding CSS. Page
+titles use `.page-header h2`, not a custom display scale. When an exception
+is necessary (for example a printed QR sticker), scope it to that element.
+
+The fixture-backed `npm run ui:contract` checks and captures the supported
+screen sizes without production access. Record the reference, checked flows,
+and before/after evidence in the PR; an unrun browser check is a release
+blocker, not a pass. See `AGENTS.md` for the same rule for every contributor.
+
 ## Required visual review
 Review at 1440×900 first, then 1024×768 and 390×844 where supported. Record where useful content begins, visible primary actions/records/alerts, wasted regions, clipping/overflow, and hierarchy problems. Fix the highest-impact issues and recapture before declaring completion.
 

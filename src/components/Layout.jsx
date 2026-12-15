@@ -171,7 +171,7 @@ export default function Layout() {
             <span className="nav-label">{item.short}</span>
           </NavLink>
         ))}
-        <button type="button" className={`nav-item ${moreOpen ? 'nav-item-active' : ''}`}
+        <button type="button" className={`nav-item ${moreOpen || /^\/parts-store(?:\/|$)/.test(location.pathname) ? 'nav-item-active' : ''}`}
           onClick={() => setMoreOpen(o => !o)} style={{ background: 'none', border: 'none', cursor: 'pointer' }}>
           <span className="nav-icon"><NavIcon name="more" /></span>
           <span className="nav-label">More</span>

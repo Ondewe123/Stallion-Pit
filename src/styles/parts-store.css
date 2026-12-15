@@ -1,25 +1,21 @@
-.store-page {max-width:1000px;margin-inline:auto;font-size:1rem}
+/* Shared app typography and chrome are in src/index.css. Only catalogue layout and paper labels live here. */
+.store-page .form-group { margin: 0; min-width: 0; }
+.store-page .form-group :is(input, select) { min-width: 0; width: 100%; }
+.store-code { justify-self: start; }
+.store-part-name { overflow-wrap: anywhere; }
+.store-part-name div { color: var(--text-muted); font-size: 12px; }
+.store-count { font-family: var(--font-mono); font-weight: 500; }
 .store-header,.store-actions,.store-box-controls {display:flex;align-items:center;gap:.55rem;flex-wrap:wrap}
 .store-header{justify-content:space-between;align-items:flex-start}
-.store-header h1{font-size:clamp(1.9rem,6vw,2.8rem);margin:.2rem 0}
-.store-header p,.store-demo{margin:.3rem 0 .9rem}
-.store-eyebrow{font-weight:700;letter-spacing:.12em;color:var(--accent);font-size:.76rem}
-.store-demo{background:var(--surface);border-inline-start:3px solid var(--accent);padding:.65rem .85rem;font-size:.9rem}
 .store-submit{width:auto;margin:0;padding:.6rem .9rem}
-.store-page .row-btn{font-size:.88rem;min-height:40px;padding:.5rem .7rem}
 .store-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:.65rem}
 .store-tile{display:grid;gap:.3rem;color:var(--text);text-decoration:none;overflow-wrap:anywhere}
 .store-tile:hover{border-color:var(--accent)}
 .store-search,.store-form,.store-history{margin-block:.7rem;display:grid;gap:.65rem}
-.store-search label,.store-form label{display:grid;gap:.25rem;font-size:.94rem}
-.store-search input,.store-form input,.store-form select{width:100%;min-width:0;font-size:1rem}
 .store-jump{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:.55rem;max-width:420px}
 .store-box-controls{margin-block:.7rem}
-.store-contents h2,.store-page section h2{margin:.85rem 0 .45rem;font-size:1.2rem}
 .store-contents h2 small{font-size:.78rem;margin-left:.35rem;color:var(--text-muted)}
 .store-part{margin-block:.4rem;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:.5rem}
-.store-part-name{overflow-wrap:anywhere}.store-part-name div{color:var(--text-muted);font-size:.85rem}
-.store-count{font-weight:700;font-variant-numeric:tabular-nums;font-size:1.2rem}
 .store-photo{width:84px;height:72px;object-fit:cover;border-radius:6px;grid-column:1/-1}
 .store-history summary,.store-form summary{cursor:pointer;font-weight:650}
 .store-history ul{padding-inline-start:1.1rem}.store-history li{margin:.45rem 0;overflow-wrap:anywhere}
