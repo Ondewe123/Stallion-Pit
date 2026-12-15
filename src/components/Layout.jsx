@@ -18,7 +18,7 @@ const NAV_ITEMS = [
   { path: '/parts',       label: 'Parts',     short: 'Parts',    icon: 'parts', mobileTab: true },
   { path: '/to-buy',      label: 'To buy',    short: 'To buy',   icon: 'cart' },
   { path: '/ipc',         label: 'IPC',       short: 'IPC',      icon: 'ipc' },
-  { path: '/maintenance', label: 'Schedule',  short: 'Schedule', icon: 'schedule' },
+  { path: '/maintenance', label: 'Maintenance Schedule', short: 'Maintenance Schedule', icon: 'schedule' },
   { path: '/templates',   label: 'Templates', short: 'Tpl',      icon: 'templates' },
   { path: '/work-orders', label: 'Work Orders', short: 'Jobs',   icon: 'jobs' },
   { path: '/procedures',  label: 'Procedures', short: 'Proc',   icon: 'procedures', mobileTab: true },
