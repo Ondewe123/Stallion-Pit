@@ -1,3 +1,4 @@
+import {inspectFuel} from '../lib/intelligence'
 // src/pages/RoutePlanner.jsx
 import { useEffect, useRef, useState } from 'react'
 import { useVehicle } from '../contexts/VehicleContext'
@@ -39,7 +40,7 @@ export default function RoutePlanner() {
 
   useEffect(() => {
     supabase.from('fuel_logs')
-      .select('vehicle_id, odometer_km, volume_litres, total_cost_kes, price_per_litre_kes, derived_price_per_litre, exclude_from_economy')
+      .select('vehicle_id, logged_at, is_partial, odometer_km, volume_litres, total_cost_kes, price_per_litre_kes, derived_price_per_litre, exclude_from_economy')
       .then(({ data }) => setFuel(data || []))
     fetchSavedRoutes()
   }, [])
@@ -47,7 +48,7 @@ export default function RoutePlanner() {
   const vehiclesWithConsumption = vehicles.map(v => {
     const fuelDesc = fuel.filter(f => f.vehicle_id === v.id)
       .sort((a, b) => Number(b.odometer_km) - Number(a.odometer_km))
-    const rollingL100 = correctedConsumption(fuelDesc, 10)
+    const rollingL100 = inspectFuel(fuelDesc).flags.some(f=>fuelDesc.slice(0,10).includes(f.row)) ? null : correctedConsumption(fuelDesc, 10)
     const lastFill = fuelDesc[0]
     const pricePerLitre = lastFill ? (num(lastFill.derived_price_per_litre || lastFill.price_per_litre_kes) || null) : null
     return { id: v.id, name: v.name, running_cost_km: v.running_cost_km, rollingL100, pricePerLitre }
@@ -168,7 +169,7 @@ export default function RoutePlanner() {
             </div>
             <div className="table-wrapper">
               <table className="data-table">
-                <thead><tr><th>Vehicle</th><th>L/100km</th><th>Fuel</th><th>Running</th><th>Total</th></tr></thead>
+                <thead><tr><th>Vehicle</th><th>L/100km</th><th>Fuel</th><th>Running (— if unset)</th><th>Total</th></tr></thead>
                 <tbody>
                   {comparison.map(c => (
                     <tr key={c.id}>
@@ -208,7 +209,8 @@ export default function RoutePlanner() {
             <thead><tr><th>Name</th><th>Distance</th><th>Duration</th><th>Cheapest</th><th /></tr></thead>
             <tbody>
               {savedRoutes.map(saved => {
-                const cheapest = fleetRouteCosts(Number(saved.distance_km), vehiclesWithConsumption)[0]
+                const ranked = fleetRouteCosts(Number(saved.distance_km), vehiclesWithConsumption)
+                const cheapest = ranked.every(v=>v.totalCost!=null) ? ranked[0] : null
                 return (
                   <tr key={saved.id} style={{ cursor: 'pointer' }} onClick={() => handleLoadSaved(saved)}>
                     <td className="primary">{saved.name}</td>

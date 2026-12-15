@@ -891,7 +891,7 @@ export default function Snags() {
           <div className="card">
             <div className="card-label">Safety-critical</div>
             <div className="card-value" style={{ color: safetyCritical ? 'var(--danger-strong)' : undefined }}>{safetyCritical}</div>
-            <div className="card-sub">affects safety &amp; open</div>
+            <div className="card-sub">classified · {logs.filter(s=>ACTIVE_STATUSES.includes(s.status) && !s.safety_impact).length} unassessed</div>
           </div>
           <div className="card">
             <div className="card-label">Resolved</div>

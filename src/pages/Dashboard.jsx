@@ -1,3 +1,5 @@
+import {inspectFuel} from '../lib/intelligence'
+import Review,{FuelNotice} from '../components/Review'
 import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useVehicle } from '../contexts/VehicleContext'
@@ -10,6 +12,7 @@ import { sortSnagsBySeverity } from '../lib/calc/snags'
 import { jobToBuySummary } from '../lib/calc/toBuy'
 import { boughtFromParts } from '../lib/calc/buyPart'
 import { kmThisMonth, avgKmPerMonth } from '../lib/calc/distance'
+import { odometerReading } from '../lib/calc/odometerReading'
 import { fuelUsedByVehicle, fuelPeriods } from '../lib/calc/fuelUsage'
 import '../styles/dashboard.css'
 
@@ -34,20 +37,58 @@ export default function Dashboard() {
   const { vehicles, activeVehicle } = useVehicle()
   const navigate = useNavigate()
   const [data, setData] = useState(null)
+  const [odoLog, setOdoLog] = useState(null)
+  const [clock, setClock] = useState(() => new Date())
+  const avId = activeVehicle?.id
+
+  useEffect(() => {
+    // Keep the count accurate when a dashboard remains open overnight.
+    const timer = setInterval(() => {
+      const now = new Date()
+      setClock(prior => now.toDateString() === prior.toDateString() ? prior : now)
+    }, 30_000)
+    return () => clearInterval(timer)
+  }, [])
+
+  useEffect(() => {
+    if (!avId) return
+    let alive = true
+    // Fetch one dated reading per source, scoped to the active vehicle so
+    // the fleet history query's row limit cannot hide the newest reading.
+    const sources = [
+      ['fuel_logs', 'logged_at'], ['service_logs', 'serviced_at'], ['dtc_scans', 'scanned_at'],
+    ]
+    Promise.all(sources.map(([table, dateColumn]) => supabase.from(table)
+      .select(`odometer_km,${dateColumn}`)
+      .eq('vehicle_id', avId).gt('odometer_km', 0)
+      .order(dateColumn, { ascending: false }).order('odometer_km', { ascending: false }).limit(1)))
+      .then(results => {
+        if (alive) setOdoLog({ id: avId, available: !results.some(r => r.error), rows: results.flatMap((r, i) => (r.data || []).map(row => ({ odometer_km: row.odometer_km, date: row[sources[i][1]] }))) })
+      })
+      .catch(() => {
+        if (alive) setOdoLog({ id: avId, available: false, rows: [] })
+      })
+    return () => { alive = false }
+  }, [avId])
 
   useEffect(() => {
     let alive = true
     ;(async () => {
-      const [fuel, svc, parts, snags, maint, jobs] = await Promise.all([
-        supabase.from('fuel_logs').select('vehicle_id, logged_at, odometer_km, volume_litres, total_cost_kes, exclude_from_economy'),
+      const [fuel, svc, parts, snags, maint, jobs, codes, scans, faults] = await Promise.all([
+        supabase.from('fuel_logs').select('vehicle_id, is_partial, logged_at, odometer_km, volume_litres, total_cost_kes, exclude_from_economy'),
         supabase.from('service_logs').select('vehicle_id, serviced_at, odometer_km, total_cost_kes, category'),
-        supabase.from('parts').select('vehicle_id, purchased_at, total_cost_kes, part_name, status, notes'),
-        supabase.from('snags').select('vehicle_id, reported_at, title, severity, status, work_order_id'),
+        supabase.from('parts').select('vehicle_id, part_number, oem_number, purchased_at, total_cost_kes, part_name, status, notes'),
+        supabase.from('snags').select('id, safety_impact, description, vehicle_id, reported_at, title, severity, status, work_order_id'),
         supabase.from('maintenance_schedules').select('*'),
-        supabase.from('work_orders').select('id, status, work_order_parts(*)'),
+        supabase.from('work_orders').select('id, vehicle_id, title, status, work_order_parts(*)'),
+        supabase.from('dtc_codes').select('vehicle_id,module,code,scan_id,snag_id'),
+        supabase.from('dtc_scans').select('vehicle_id,id,scanned_at'),
+        supabase.from('known_faults').select('vehicle_id,snag_id,title'),
       ])
       if (!alive) return
       setData({
+        incomplete: [fuel,svc,parts,snags,maint,jobs,codes,scans,faults].some(r=>r.error),
+        codes: codes.data || [], scans: scans.data || [], faults: faults.data || [],
         fuel: fuel.data || [],
         svc: svc.data || [],
         parts: parts.data || [],
@@ -91,7 +132,6 @@ export default function Dashboard() {
   const periods = fuelPeriods(new Date())
 
   const av = activeVehicle
-  const avId = av?.id
   const fuelDesc = data.fuel.filter(f => f.vehicle_id === avId)
     .sort((a, b) => Number(b.odometer_km) - Number(a.odometer_km))
   const avSvc = data.svc.filter(s => s.vehicle_id === avId)
@@ -101,16 +141,18 @@ export default function Dashboard() {
     .filter(m => m.vehicle_id === avId)
     .map(m => ({ ...m, ...evalMaint(m, odoBy[avId]) }))
 
-  const currentOdo = odoBy[avId] || 0
+  const currentOdoLog = odoLog?.id === avId ? odoLog : null
+  const currentOdo = odometerReading(currentOdoLog?.rows || [], clock)
   const odoReadings = [
     ...fuelDesc.map(f => ({ odometer_km: f.odometer_km, date: f.logged_at })),
     ...avSvc.map(s => ({ odometer_km: s.odometer_km, date: s.serviced_at })),
   ]
   const kmMonth = kmThisMonth(odoReadings)
   const avgKmMonth = avgKmPerMonth(odoReadings)
-  const lkm = consumption(fuelDesc, 10)
-  const econ = economyTotals(fuelDesc, 10)
-  const kesPerKm = econ.distance > 0 && econ.cost > 0 ? econ.cost / econ.distance : null
+  const check = inspectFuel(fuelDesc)
+  const lkm = check.flags.some(f=>fuelDesc.slice(0,10).includes(f.row)) ? null : consumption(check.clean, 10)
+  const econ = economyTotals(check.clean, 10)
+  const kesPerKm = lkm!=null && econ.distance > 0 && econ.cost > 0 ? econ.cost / econ.distance : null
   const figures = economyFigures(av)
   const avFuel = fuelUsed.find(v => v.id === avId)
   const openSnags = sortSnagsBySeverity(avSnags.filter(n => ACTIVE_SNAG.includes(n.status)))
@@ -196,6 +238,8 @@ export default function Dashboard() {
         </>
       ) : (
         <>
+          <FuelNotice rows={fuelDesc}/>
+          <Review data={data} id={avId} today={ymd(today)} open={ACTIVE_SNAG}/>
           <div className="dash-grid">
             <section className="dash-cluster" aria-label="Fuel and running cost">
               <Speedometer value={lkm} figures={figures} basis={`last ${Math.min(fuelDesc.length, 10)} fills`} />
@@ -205,8 +249,17 @@ export default function Dashboard() {
                   <span>KES per km</span>
                 </button>
                 <div className="dash-tile">
-                  <strong>{currentOdo ? currentOdo.toLocaleString() : '—'}</strong>
+                  <strong>{currentOdo ? currentOdo.km.toLocaleString() : '—'}</strong>
                   <span>Odometer km</span>
+                  {currentOdo ? (
+                    <small className="dash-odometer-date">
+                      <time dateTime={currentOdo.date}>{currentOdo.dateLabel}</time>
+                      {' · '}{currentOdo.daysAgo < 0 ? 'future date' : `${currentOdo.daysAgo} ${currentOdo.daysAgo === 1 ? 'day' : 'days'} ago`}
+                      {!currentOdoLog.available && <><br />Some logs unavailable</>}
+                    </small>
+                  ) : (
+                    <small className="dash-odometer-date">{!currentOdoLog ? 'Checking logs…' : currentOdoLog.available ? 'No dated reading' : 'Reading unavailable'}</small>
+                  )}
                 </div>
                 <div className="dash-tile">
                   <strong>{kmMonth != null ? Math.round(kmMonth).toLocaleString() : '—'}</strong>
@@ -317,7 +370,7 @@ export default function Dashboard() {
             <section className="dashboard-section">
               <div className="dashboard-section-heading">
                 <div>
-                  <h3>Spend · month to date</h3>
+                  <h3>Recorded spend · month to date</h3>
                   <span>with last 30 days comparison</span>
                 </div>
               </div>

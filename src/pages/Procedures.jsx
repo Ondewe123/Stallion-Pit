@@ -373,7 +373,8 @@ function ProcedureRow({ p, pinned, onOpen, onTogglePin, onUse, busy, snagContext
         <span className="proc-row-title">{p.shortTitle || p.title}</span>
       </button>
       <span className="proc-row-meta">
-        {p.openRunCount > 0 && <span className="badge badge-gold">in progress</span>}
+        {p.plannedCount > 0 && <span className="badge">planned</span>}
+        {p.startedCount > 0 && <span className="badge badge-gold">in progress</span>}
         {p.verifyCount > 0 && <span className="proc-row-verify" title="Steps marked verify">{p.verifyCount} verify</span>}
         <span className="proc-row-steps">{p.stepCount} steps</span>
         {p.status === 'checked'
@@ -622,7 +623,7 @@ export default function Procedures() {
           {onTop.length > 0 && (
             <section className="proc-group proc-group-pinned">
               <div className="proc-group-head proc-group-head-static">
-                <span className="proc-group-name">In progress and pinned</span>
+                <span className="proc-group-name">Planned, in progress and pinned</span>
                 <span className="proc-group-count">{onTop.length}</span>
               </div>
               <ul className="proc-rows">
@@ -640,7 +641,8 @@ export default function Procedures() {
 
           {chapters.map(g => {
             const open = isOpen(g.key)
-            const started = g.items.filter(p => p.openRunCount > 0).length
+            const planned = g.items.filter(p=>p.plannedCount>0).length
+            const started = g.items.filter(p => p.startedCount > 0).length
             const toVerify = g.items.filter(p => p.verifyCount > 0).length
             return (
               <section key={g.key} className="proc-group">
@@ -650,6 +652,7 @@ export default function Procedures() {
                   <span className="proc-group-name">{g.label}</span>
                   <span className="proc-group-count">{g.items.length}</span>
                   <span className="proc-group-sum">
+                    {planned > 0 && <span className="proc-group-flag">{planned} planned</span>}
                     {started > 0 && <span className="proc-group-flag">{started} in progress</span>}
                     {toVerify > 0 && <span>{toVerify} with steps to verify</span>}
                   </span>

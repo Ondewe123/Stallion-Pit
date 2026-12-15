@@ -1,3 +1,5 @@
+import {inspectFuel} from '../lib/intelligence'
+import {FuelNotice} from '../components/Review'
 import { useState, useEffect, useCallback } from 'react'
 import {
   ResponsiveContainer, LineChart, Line, BarChart, Bar,
@@ -54,10 +56,10 @@ export default function Analysis() {
     if (!activeVehicle) return
     setRaw(null)
     const [fuel, svc, parts, allFuel] = await Promise.all([
-      supabase.from('fuel_logs').select('logged_at, odometer_km, volume_litres, total_cost_kes, price_per_litre_kes, derived_price_per_litre, exclude_from_economy')
+      supabase.from('fuel_logs').select('is_partial, logged_at, odometer_km, volume_litres, total_cost_kes, price_per_litre_kes, derived_price_per_litre, exclude_from_economy')
         .eq('vehicle_id', activeVehicle.id).order('odometer_km', { ascending: true }),
       supabase.from('service_logs').select('serviced_at, total_cost_kes, category').eq('vehicle_id', activeVehicle.id),
-      supabase.from('parts').select('purchased_at, total_cost_kes').eq('vehicle_id', activeVehicle.id),
+      supabase.from('parts').select('status, purchased_at, total_cost_kes').eq('vehicle_id', activeVehicle.id),
       supabase.from('fuel_logs').select('logged_at, volume_litres, total_cost_kes'), // all vehicles (RLS-scoped) for the fleet total
     ])
     setRaw({ fuel: fuel.data || [], svc: svc.data || [], parts: parts.data || [], allFuel: allFuel.data || [] })
@@ -78,7 +80,7 @@ export default function Analysis() {
     </div>
   )
 
-  const f = raw.fuel
+  const {clean:f,flags} = inspectFuel(raw.fuel)
   const n = f.length
 
   if (n < 2) return (
@@ -116,7 +118,7 @@ export default function Analysis() {
   const avgFillL = totalVol / n
   const avgDaysBetween = n > 1 ? spanDays / (n - 1) : null
   const avgKmBetween = n > 1 ? distance / (n - 1) : null
-  const upkeepPer1000 = distance > 0 ? upkeep / distance * 1000 : null
+  const upkeepPer1000 = raw.svc.length && ![...raw.svc,...raw.parts.filter(p=>p.status!=='Wanted')].some(r=>r.total_cost_kes==null) && distance > 0 ? upkeep / distance * 1000 : null
 
   const recentEconomy = economyTotals([...f].reverse(), 11)
   const recentLkm = recentEconomy.distance > 0 && recentEconomy.volume > 0
@@ -182,10 +184,11 @@ export default function Analysis() {
       </div>
 
 
-      {/* ---- key figures (lifetime) ---- */}
+      <FuelNotice rows={raw.fuel}/>
+      {upkeepPer1000==null && <p>Upkeep unavailable · service history or costs incomplete. Spend includes recorded amounts only.</p>}
       <h3 style={{ marginBottom: 12 }}>Key Figures</h3>
       <div className="fuel-stats-grid">
-        <Stat label="Consumption" value={f2(lifeLkm)} unit="L/100km" sub={recentLkm ? `recent: ${f2(recentLkm)}` : 'lifetime avg'} />
+        <Stat label="Consumption" value={f2(lifeLkm)} unit="L/100km" sub={flags.length ? 'eligible history only' : recentLkm ? `recent: ${f2(recentLkm)}` : 'lifetime avg'} />
         <Stat label="Cost / km" value={f2(lifeCostKm)} unit="KES" sub="fuel only" />
         <Stat label="Avg Price / L" value={f1(avgPpl)} unit="KES" sub={latestPpl ? `latest: ${f1(latestPpl)}` : ''} />
         <Stat label="Distance" value={km(distance)} unit="km" sub={kmPerMonth ? `${km(kmPerMonth)} km/mo` : ''} />
