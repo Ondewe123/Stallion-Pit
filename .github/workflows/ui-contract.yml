@@ -1,0 +1,34 @@
+name: UI design contract
+on:
+  pull_request:
+    paths: ['src/**', 'scripts/ui-contract.mjs', 'package.json', '.github/workflows/ui-contract.yml']
+permissions:
+  contents: read
+jobs:
+  visual-contract:
+    runs-on: ubuntu-latest
+    env:
+      VITE_SUPABASE_URL: https://stallion-fixture.invalid
+      VITE_SUPABASE_ANON_KEY: synthetic-design-fixture
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm install --no-save --package-lock=false playwright@1.66.0
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build
+      - run: npm run ui:contract
+      - run: npm run ui:contract
+        env:
+          UI_THEME: light
+          UI_CAPTURE_DIR: artifacts/ui-contract-light
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ui-contract-evidence
+          path: |
+            artifacts/ui-contract
+            artifacts/ui-contract-light

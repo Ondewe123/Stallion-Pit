@@ -11,7 +11,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "backup": "node scripts/backup.mjs",
-    "ui:capture": "node scripts/ui-capture.mjs"
+    "ui:capture": "node scripts/ui-capture.mjs",
+    "ui:contract": "node scripts/ui-contract.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.106.2",

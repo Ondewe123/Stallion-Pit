@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { cloneElement, useCallback, useEffect, useId, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import QRCode from 'qrcode'
 import { useAuth } from '../contexts/AuthContext'
@@ -28,9 +28,16 @@ function Label({ box }) {
     <div className="store-actions store-print-controls">
       <button type="button" className="row-btn" disabled={!image} onClick={()=>window.print()}>Print label</button>
       {image && <a className="row-btn" href={image} download={`${box.code}.svg`}>Save QR image</a>}
-      <a href={url}>Open box link</a>
+      <a className="row-btn" href={url}>Open box link</a>
     </div>
   </section>
+}
+function StoreField({ label, children }) {
+  const id=useId()
+  return <div className="form-group">
+    <label htmlFor={id}>{label}</label>
+    {cloneElement(children,{id})}
+  </div>
 }
 function ChangeForm({ edit, box, state, onSave, onCancel, saving }) {
   const form = useRef(null)
@@ -57,24 +64,24 @@ function ChangeForm({ edit, box, state, onSave, onCancel, saving }) {
     const fields=Object.fromEntries(new FormData(e.currentTarget))
     onSave({...fields,kind:edit.kind,box:edit.kind==='move'?fields.box:box?.id,part:edit.part,photo})
   }}>
-    <h3>{title}{part?`: ${part.name}`:''}</h3>
-    {['add','box'].includes(edit.kind)&&<label>{edit.kind==='box'?'Box name':'Part name'}<input name="name" required maxLength="120" autoFocus /></label>}
-    {['box','shelf'].includes(edit.kind)&&<label>Shelf or location<input name="shelf" defaultValue={edit.kind==='shelf'?box.shelf:''} placeholder="e.g. Garage shelf B" maxLength="120"/></label>}
-    {['add','move','take'].includes(edit.kind)&&<label>Quantity<input name="quantity" type="number" min="1" max={part?.quantity??9999} step="1" defaultValue="1" required inputMode="numeric"/></label>}
+    <h3 className="form-section-title">{title}{part?`: ${part.name}`:''}</h3>
+    {['add','box'].includes(edit.kind)&&<StoreField label={edit.kind==='box'?'Box name':'Part name'}><input name="name" required maxLength="120" autoFocus /></StoreField>}
+    {['box','shelf'].includes(edit.kind)&&<StoreField label="Shelf or location"><input name="shelf" defaultValue={edit.kind==='shelf'?box.shelf:''} placeholder="e.g. Garage shelf B" maxLength="120"/></StoreField>}
+    {['add','move','take'].includes(edit.kind)&&<StoreField label="Quantity"><input name="quantity" type="number" min="1" max={part?.quantity??9999} step="1" defaultValue="1" required inputMode="numeric"/></StoreField>}
     {edit.kind==='add'&&<details><summary>Optional details and photo</summary>
       <div className="store-form">
-        <label>Donor car<input name="donor" placeholder="Leave blank if unknown" maxLength="120"/></label>
-        <label>Part number<input name="number" maxLength="120"/></label>
-        <label>Condition<select name="condition" defaultValue=""><option value="">Not recorded</option><option>Used</option><option>Untested</option><option>New</option><option>Needs repair</option><option>For salvage</option></select></label>
-        <label>Photo<input type="file" accept="image/jpeg,image/png,image/webp" onChange={photoChanged}/></label>
+        <StoreField label="Donor car"><input name="donor" placeholder="Leave blank if unknown" maxLength="120"/></StoreField>
+        <StoreField label="Part number"><input name="number" maxLength="120"/></StoreField>
+        <StoreField label="Condition"><select name="condition" defaultValue=""><option value="">Not recorded</option><option>Used</option><option>Untested</option><option>New</option><option>Needs repair</option><option>For salvage</option></select></StoreField>
+        <StoreField label="Photo"><input type="file" accept="image/jpeg,image/png,image/webp" onChange={photoChanged}/></StoreField>
         {photo&&<img className="store-photo" alt="Photo to add" src={photo}/>}
       </div>
     </details>}
-    {edit.kind==='move'&&<label>Move to<select name="box" required defaultValue=""><option value="" disabled>Choose a box</option>
-      {state.boxes.filter(b=>b.id!==box.id).map(b=><option key={b.id} value={b.id}>{b.code} · {b.name}</option>)}</select></label>}
-    {['move','take'].includes(edit.kind)&&<label>Note (optional)<input name="note" placeholder="e.g. Used on the Polo" maxLength="500"/></label>}
+    {edit.kind==='move'&&<StoreField label="Move to"><select name="box" required defaultValue=""><option value="" disabled>Choose a box</option>
+      {state.boxes.filter(b=>b.id!==box.id).map(b=><option key={b.id} value={b.id}>{b.code} · {b.name}</option>)}</select></StoreField>}
+    {['move','take'].includes(edit.kind)&&<StoreField label="Note (optional)"><input name="note" placeholder="e.g. Used on the Polo" maxLength="500"/></StoreField>}
     {problem&&<p role="alert">{problem}</p>}
-    <div className="store-actions"><button type="button" className="row-btn" disabled={saving} onClick={onCancel}>Cancel</button>
+    <div className="row-actions store-actions"><button type="button" className="row-btn" disabled={saving} onClick={onCancel}>Cancel</button>
       <button className="btn-primary store-submit" disabled={pending||saving}>{saving?'Saving…':title}</button></div>
   </form>
 }
@@ -169,10 +176,10 @@ function Store({userId}) {
   const boxName=id=>state.boxes.find(b=>b.id===id)?.code||id
   const history=state.history.filter(h=>!box||h.from===box.id||h.to===box.id)
   return <main className="page store-page">
-    <header className="store-header">
-      <div><div className="store-eyebrow">STALLION PIT</div><h1>{box ? box.code : 'Parts Store'}</h1>
-      <p>{box ? `${box.name} · ${box.shelf||fallback}` : 'Find a box. Find the part.'}</p></div>
-      <div className="store-actions">{boxId?<Link to={storePath} className="row-btn">All boxes</Link>:<>{state.boxes.length>0&&<button type="button" className="row-btn" onClick={()=>exportStock()}>Export backup</button>}<button disabled={!record||loadError||saving} onClick={()=>open({kind:'box'})} className="btn-primary store-submit">New box</button></>}</div>
+    <header className="page-header store-header">
+      <div><h2>{box ? box.code : 'Parts Store'}</h2>
+      <p className="page-sub">{box ? `${box.name} · ${box.shelf||fallback}` : 'Boxes, locations and stock movements'}</p></div>
+      <div className="row-actions store-actions">{boxId?<Link to={storePath} className="row-btn">All boxes</Link>:<>{state.boxes.length>0&&<button type="button" className="row-btn" onClick={()=>exportStock()}>Export backup</button>}<button disabled={!record||loadError||saving} onClick={()=>open({kind:'box'})} className="btn-primary store-submit">New box</button></>}</div>
     </header>
     {loadError&&<p className="form-error" role="alert">Could not load your online catalogue. <button className="row-btn" onClick={refresh}>Retry</button></p>}
     {!record&&!loadError&&<p role="status">Loading your catalogue…</p>}
@@ -181,7 +188,7 @@ function Store({userId}) {
         <strong>{trial.boxes.length} {trial.boxes.length===1?'box':'boxes'} from the previous browser trial</strong>
         <p>{record.revision===0?'Import them into your empty online catalogue to keep their existing QR labels.':
           'The online catalogue already has entries. Export a copy of the browser entries without overwriting anything online.'}</p>
-        <div className="store-actions">
+        <div className="row-actions store-actions">
           {record.revision===0&&<button className="btn-primary store-submit" disabled={saving||loadError} onClick={importTrial}>Import browser entries</button>}
           <button className="row-btn" onClick={()=>exportStock(trial,'stallion-pit-browser-trial-backup.json')}>Export browser entries</button>
         </div>
@@ -191,15 +198,15 @@ function Store({userId}) {
     {edit&&record&&!loadError&&<ChangeForm key={edit.kind+edit.part} edit={edit} box={box} state={state} onSave={save} saving={saving} onCancel={()=>{setEdit(null);setProblem('')}}/>}
     {record&&!loadError&&!boxId&&<>
       <section className="card store-search">
-        <label>Find a part<input type="search" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Name, part number, donor car or shelf"/></label>
-        <form className="store-jump" onSubmit={jump}><label>Open box by label<input placeholder="BOX-003" value={locate} onChange={e=>setLocate(e.target.value)}/></label><button className="row-btn">Open box</button></form>
+        <StoreField label="Find a part"><input type="search" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Name, part number, donor car or shelf"/></StoreField>
+        <form className="store-jump" onSubmit={jump}><StoreField label="Open box by label"><input placeholder="BOX-003" value={locate} onChange={e=>setLocate(e.target.value)}/></StoreField><button className="row-btn">Open box</button></form>
       </section>
-      {query.trim() ? <section><h2>Search results</h2><div className="store-grid">
+      {query.trim() ? <section><h2 className="form-section-title">Search results</h2><div className="store-grid">
         {findParts(state,query).map(p=><Link key={p.id} className="card store-tile" to={path(p.box)}><strong>{p.name}</strong><span>{p.quantity} on hand · {p.boxDetails.code}</span><span>{p.boxDetails.shelf||fallback}{p.donor&&` · ${p.donor}`}</span></Link>)}
         {!findParts(state,query).length&&<p>No matching parts on hand.</p>}</div></section>
-      : <section><h2>Boxes</h2>{!state.boxes.length&&<p>No boxes yet. Create a box to print its QR label and start cataloguing.</p>}<div className="store-grid">
+      : <section><h2 className="form-section-title">Boxes</h2>{!state.boxes.length&&<p>No boxes yet. Create a box to print its QR label and start cataloguing.</p>}<div className="store-grid">
         {state.boxes.map(b=><Link key={b.id} className="card store-tile" to={path(b.id)}>
-          <span className="store-eyebrow">{b.code}</span><strong>{b.name}</strong><span>{b.shelf||fallback} · {count(b.id)} on hand</span>
+          <span className="badge badge-gold store-code">{b.code}</span><strong className="job-card-title">{b.name}</strong><span className="card-sub">{b.shelf||fallback} · {count(b.id)} on hand</span>
         </Link>)}</div></section>}
     </>}
     {record&&!loadError&&!!boxId&&!box&&<p>This box isn’t in your catalogue. Check that you’re signed into the right account, or go back to All boxes.</p>}
@@ -210,12 +217,12 @@ function Store({userId}) {
         <button className="row-btn" aria-expanded={label} onClick={()=>{setLabel(!label);setEdit(null)}}>{label?'Hide QR label':'QR label'}</button>
       </div>
       {label&&<Label key={box.id} box={box}/>}
-      <section className="store-contents"><h2>In this box <small>{count(box.id)} on hand</small></h2>
+      <section className="store-contents"><h2 className="form-section-title">In this box <small className="card-sub">{count(box.id)} on hand</small></h2>
         {state.parts.filter(p=>p.box===box.id).map(p=><article key={p.id} className="card store-part">
           {p.photo&&<img className="store-photo" src={p.photo} alt="Part photo"/>}
-          <div className="store-part-name"><strong>{p.name}</strong><div>{[p.number,p.donor,p.condition].filter(Boolean).join(' · ')||'Details not recorded'}</div></div>
-          <span className="store-count">{p.quantity}</span>
-          <div className="store-actions"><button className="row-btn" disabled={saving} onClick={()=>open({kind:'take',part:p.id})}>Take out</button>
+          <div className="store-part-name"><strong className="job-card-title">{p.name}</strong><div>{[p.number,p.donor,p.condition].filter(Boolean).join(' · ')||'Details not recorded'}</div></div>
+          <span className="mono store-count">{p.quantity}</span>
+          <div className="row-actions store-actions"><button className="row-btn" disabled={saving} onClick={()=>open({kind:'take',part:p.id})}>Take out</button>
           <button className="row-btn" disabled={saving||state.boxes.length<2} onClick={()=>open({kind:'move',part:p.id})}>Move</button></div>
         </article>)}
         {!count(box.id)&&<p>Nothing in this box yet.</p>}

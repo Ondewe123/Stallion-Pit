@@ -80,6 +80,18 @@ Use two or more columns on desktop when fields are naturally related. Collapse p
 ### Detail
 Preserve context with expandable rows, side panels, or drawers for minor detail rather than unnecessary navigation.
 
+## Reuse the existing interface
+Use Parts Log as the reference for catalogues and forms, Maintenance Schedule
+for tracked work, and Dashboard for dashboard-only exceptions. Copy shared
+markup and tokens from the nearest existing screen before adding CSS. Page
+titles use `.page-header h2`, not a custom display scale. When an exception
+is necessary (for example a printed QR sticker), scope it to that element.
+
+The fixture-backed `npm run ui:contract` checks and captures the supported
+screen sizes without production access. Record the reference, checked flows,
+and before/after evidence in the PR; an unrun browser check is a release
+blocker, not a pass. See `AGENTS.md` for the same rule for every contributor.
+
 ## Required visual review
 Do not declare a material UI refactor complete from source code alone.
 
