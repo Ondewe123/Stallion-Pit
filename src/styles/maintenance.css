@@ -16,3 +16,13 @@
 .maintenance-task-body p { margin: 0 0 5px; }
 .maintenance-coverage-fold { margin-top: 12px; }
 .maintenance-coverage-fold li + li { margin-top: 7px; }
+.maintenance-pick-toolbar, .maintenance-pick-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 6px 0; }
+.maintenance-pick-toolbar .maintenance-pick-controls { margin: 0; }
+.maintenance-pick-job { display: flex; gap: 4px; align-items: flex-start; }
+.maintenance-pick-box { flex: 0 0 32px; }
+.maintenance-pick-box label { display: grid; place-items: center; margin: -5px 0; min-height: 34px; cursor: pointer; }
+.maintenance-pick-box input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+@media (pointer: coarse) {
+  .maintenance-pick-box { flex-basis: 44px; }
+  .maintenance-pick-box label { min-height: 44px; }
+}

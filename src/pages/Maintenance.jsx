@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useVehicle } from '../contexts/VehicleContext'
 import { supabase } from '../lib/supabase'
@@ -6,6 +6,7 @@ import { DUE_SOON_KM, DUE_SOON_DAYS, addMonths, evaluate, computeNextDue, byUrge
 import { localToday } from '../lib/dates'
 import { useSubView } from '../lib/useSubView'
 import ProcedureSchedule, { useProcedureSchedule } from '../components/ProcedureSchedule'
+import { isTracked } from '../lib/calc/procedureSchedule'
 import MaintenanceTaskCard from '../components/MaintenanceTaskCard'
 import { findTaskCard } from '../lib/calc/maintenanceTaskCard'
 import '../styles/maintenance.css'
@@ -178,6 +179,7 @@ function VehicleMaintenance({ activeVehicle }) {
   const [draft, setDraft] = useState(null)
   const [scheduleReadFailed, setScheduleReadFailed] = useState(false)
   const [saving, setSaving] = useState(false)
+  const batchInFlight = useRef(false)
   const [error, setError] = useState(null)
   const [listError, setListError] = useState(null) // list-view actions (delete / mark done)
   const [deleteConfirm, setDeleteConfirm] = useState(null)
@@ -240,6 +242,40 @@ function VehicleMaintenance({ activeVehicle }) {
     const { error: e } = await supabase.from('maintenance_schedules').update(patch).eq('id', item.id)
     if (e) setListError('Could not mark ' + item.item + ' done: ' + e.message)
     await fetchData()
+  }
+
+  const procedureDraft = rule => ({
+    ...EMPTY_FORM, item: rule.item, category: rule.category,
+    distance_interval_km: rule.km ?? '', time_interval_months: rule.months,
+    notes: `Source: ${rule.reference} · ${rule.source.title}`,
+  })
+
+  const trackSelected = async (rules) => {
+    if (batchInFlight.current || saving || loading || scheduleReadFailed || !rules.length) return false
+    batchInFlight.current = true
+    setSaving(true)
+    setListError(null)
+    try {
+      // Refresh names immediately before writing so a stale screen or a retry
+      // after a lost response doesn't knowingly create duplicate reminders.
+      const { data: current, error: readError } = await supabase.from('maintenance_schedules')
+        .select('item,is_active').eq('vehicle_id', activeVehicle.id)
+      if (readError) throw readError
+      const remaining = rules.filter(rule => !isTracked(rule, current || []))
+      if (remaining.length) {
+        const { error: writeError } = await supabase.from('maintenance_schedules')
+          .insert(remaining.map(rule => clean(procedureDraft(rule))))
+        if (writeError) throw writeError
+      }
+      await fetchData()
+      return true
+    } catch {
+      setListError('Could not confirm the selected reminders. Your selection is still there; you can retry.')
+      return false
+    } finally {
+      batchInFlight.current = false
+      setSaving(false)
+    }
   }
 
   const evaluated = items
@@ -329,12 +365,8 @@ function VehicleMaintenance({ activeVehicle }) {
       )}
 
       <ProcedureSchedule reference={reference} items={items}
-        loading={loading} trackerUnavailable={scheduleReadFailed} onTrack={rule => {
-          setDraft({ vehicleId: activeVehicle.id, form: {
-            ...EMPTY_FORM, item: rule.item, category: rule.category,
-            distance_interval_km: rule.km ?? '', time_interval_months: rule.months,
-            notes: `Source: ${rule.reference} · ${rule.source.title}`,
-          } })
+        loading={loading} saving={saving} trackerUnavailable={scheduleReadFailed} onTrackSelected={trackSelected} onTrack={rule => {
+          setDraft({ vehicleId: activeVehicle.id, form: procedureDraft(rule) })
           setView('add')
         }} />
       {loading ? (

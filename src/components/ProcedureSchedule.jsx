@@ -26,12 +26,27 @@ export function useProcedureSchedule(vehicle) {
   return { profile, result, cards: resolveTaskCards(profile, result?.rows ?? []) }
 }
 
-export default function ProcedureSchedule({ reference, items, onTrack, onTrackAll, loading, trackerUnavailable, saving }) {
+export default function ProcedureSchedule({ reference, items, onTrack, onTrackSelected, loading, trackerUnavailable, saving }) {
   const { profile, result, cards } = reference
+  const [picked, setPicked] = useState([])
 
   if (!profile) return null
   const rows = cards.map(card => card.rule)
   const untracked = rows.filter(rule => !isTracked(rule, items))
+  const selected = untracked.filter(rule => picked.includes(rule.item))
+  const canSelect = !!onTrackSelected && !trackerUnavailable && !loading
+  const confirmSelection = async () => {
+    if (!canSelect || saving || !selected.length) return
+    if (await onTrackSelected(selected)) setPicked([])
+  }
+  const controls = () => (
+    <div className="maintenance-pick-controls">
+      <button className="row-btn" type="button" disabled={saving || !selected.length} onClick={confirmSelection}>
+        {saving ? 'Adding…' : `Track selected${selected.length ? ` (${selected.length})` : ''}`}
+      </button>
+      {selected.length > 0 && <button className="row-btn" type="button" disabled={saving} onClick={() => setPicked([])}>Clear selection</button>}
+    </div>
+  )
   return (
     <details className="card maintenance-source-fold" aria-labelledby="procedure-schedule-title">
       <summary id="procedure-schedule-title">Component jobs from Procedures{rows.length > 0 && ` · ${rows.length}`}</summary>
@@ -42,18 +57,30 @@ export default function ProcedureSchedule({ reference, items, onTrack, onTrackAl
         <p>No matching interval source was found. No reminder was added.</p>
       ) : (
         <>
-          {onTrackAll && !trackerUnavailable && !loading && untracked.length > 0 && (
-            <p><button className="row-btn" type="button" disabled={saving} onClick={() => onTrackAll(untracked)}>
-              {saving ? 'Adding…' : `Track ${untracked.length} untracked jobs`}
-            </button>{' '}<small>No due date until completion or a due target is recorded.</small></p>
-          )}
+          {canSelect && untracked.length > 0 && <div className="maintenance-pick-toolbar">
+            {controls()}<small>Tick the jobs to track. Set a due date or mileage after adding.</small>
+          </div>}
           <div className="table-wrapper">
           <table className="data-table">
             <thead><tr><th>Component job</th><th>Category</th><th>Interval</th><th>Source</th><th>Reminder</th></tr></thead>
             <tbody>
               {rows.map(rule => (
                 <tr key={rule.item}>
-                  <td className="primary"><MaintenanceTaskCard label={rule.item} card={findTaskCard(cards, rule)} /></td>
+                  <td className="primary">
+                    <div className="maintenance-pick-job">
+                      {onTrackSelected && <span className="maintenance-pick-box">
+                        {!isTracked(rule, items) && <label>
+                          <input type="checkbox" aria-label={`Select ${rule.item} to track`}
+                            checked={picked.includes(rule.item)} disabled={!canSelect || saving}
+                            onChange={event => {
+                              const checked = event.target.checked
+                              setPicked(previous => checked ? [...previous, rule.item] : previous.filter(item => item !== rule.item))
+                            }} />
+                        </label>}
+                      </span>}
+                      <MaintenanceTaskCard label={rule.item} card={findTaskCard(cards, rule)} />
+                    </div>
+                  </td>
                   <td>{rule.category}</td>
                   <td>{[rule.km && `${rule.km.toLocaleString()} km`, rule.months && `${rule.months} months`].filter(Boolean).join(' or ')}</td>
                   <td><Link to="/procedures" state={{ viewStack: [`p:${rule.source.id}`] }}>{rule.reference}</Link></td>
@@ -66,6 +93,7 @@ export default function ProcedureSchedule({ reference, items, onTrack, onTrackAl
           </table>
           {rows.length < profile.rules.length && <p className="page-sub">A source is missing or has changed; its interval is not shown.</p>}
           </div>
+          {canSelect && selected.length > 0 && controls()}
         </>
       )}
       {profile.sourceAudit && (
