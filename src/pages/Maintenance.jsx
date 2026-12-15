@@ -408,10 +408,8 @@ function VehicleMaintenance({ activeVehicle }) {
                 return (
                   <tr key={it.id}>
                     <td className="primary">
-                      <MaintenanceTaskCard label={it.item} card={findTaskCard(reference.cards, it)} />
+                      <MaintenanceTaskCard label={it.item} card={findTaskCard(reference.cards, it)} trackedItem={it} />
                       {it.category && <div style={{ fontSize: 11, color: 'var(--text-faint)' }}>{it.category}</div>}
-                      {it.parts_needed && <div style={{ fontSize: 11, color: 'var(--text-faint)' }}>🔧 {it.parts_needed}</div>}
-                      {it.torque_spec && <div style={{ fontSize: 11, color: 'var(--text-faint)' }}>🔩 {it.torque_spec}</div>}
                     </td>
                     <td>
                       <span className={`badge ${pri.badge}`}>{pri.label}</span>
