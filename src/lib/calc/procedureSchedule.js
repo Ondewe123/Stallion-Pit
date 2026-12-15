@@ -77,6 +77,47 @@ const merc = {
     task(['wis-ap9800p0001bsy', 'WIS AP98.00-P-0001BSY', /paint damage every 2 years/i], 'Body paintwork inspection', 'Body', null, 24),
   ],
 }
+const fuelFilter = 'Fuel filter — replace'
+const acLevel = 'Air-conditioning refrigerant level — check'
+const mercVariants = new Map()
+function mercedesEquipmentProfile(vehicle) {
+  const engine = String(vehicle.engine_code ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '')
+  const chassis = String(vehicle.vin ?? '').trim().toUpperCase()
+  // 202.018/M111.920 is documented under WIS group 07.52 (PMS/PEC).
+  // The 1996 C180 in this garage is owner-confirmed PMS; its ADB202018
+  // model prefix also identifies the matching regional chassis with blank engine_code.
+  const pms = engine === 'M111920' || engine === '111920' ||
+    (!engine && /^[A-Z0-9]{3}202018[A-Z0-9]{8}$/.test(chassis) && chassis.startsWith('ADB'))
+  const tac = Array.isArray(vehicle.option_codes) && vehicle.option_codes.includes('580') &&
+    !vehicle.option_codes.includes('581')
+  if (!pms && !tac) return merc
+  const key = Number(pms) * 2 + Number(tac)
+  if (!mercVariants.has(key)) {
+    const resolved = new Set([
+      ...(pms ? ['Fuel filter replacement', 'Idle, exhaust gas and lambda control check'] : []),
+      ...(tac ? ['Air-conditioning refrigerant level'] : []),
+    ])
+    mercVariants.set(key, {
+      ...merc,
+      note: merc.note + (pms ? ' Injection: PMS (PEC).' : '') + (tac ? ' Air conditioning: code 580 (TAC).' : ''),
+      rules: [
+        ...merc.rules,
+        ...(pms ? [task(maintenance, fuelFilter, 'Engine', 90000, 48)] : []),
+        ...(tac ? [major(acLevel, 'Cabin')] : []),
+      ],
+      conditional: [
+        ...merc.conditional.filter(entry => !resolved.has(entry.item)),
+        ...(pms ? [{
+          item: 'Idle, exhaust gas and lambda control — verify applicability',
+          basis: 'AP00.20-P-0014A · where applicable at major service',
+          condition: 'PMS is confirmed, but the worksheet’s KE or no-three-way-catalyst condition still matters. Confirm the catalyst/sensor equipment before scheduling. AP07.51-P-0750A is the HFM method and must not be used as a PMS adjustment instruction. This is a check, not a timed oxygen-sensor replacement; diagnose and replace a failed sensor only if fitted.',
+          href: 'https://emdi.app/en/series/202/topics/1/7/52',
+        }] : []),
+      ],
+    })
+  }
+  return mercVariants.get(key)
+}
 const polo = {
   name: 'Volkswagen Polo 9N · BBY',
   note: 'ElsaWin gives the brake-fluid interval. The other service intervals are referred to the Maintenance Booklet, which is not in the linked procedure.',
@@ -86,7 +127,7 @@ const token = value => String(value || '').toLowerCase().replace(/[^a-z0-9]+/g, 
 
 export function scheduleProfile(vehicle) {
   const make = token(vehicle?.make), model = token(vehicle?.model), year = Number(vehicle?.year)
-  if (make === 'mercedes benz' && model === 'c180' && year === 1996) return merc
+  if (make === 'mercedes benz' && model === 'c180' && year === 1996) return mercedesEquipmentProfile(vehicle)
   if (make === 'volkswagen' && model === 'polo' && year === 2004 && token(vehicle?.engine_code) === 'bby') return polo
   return null
 }
@@ -108,6 +149,7 @@ export function isTracked(rule, items) {
     'brake fluid change': ['brake fluid', 'replace brake fluid', 'brake fluid replacement'],
     'spark plugs replace': ['spark plugs', 'spark plug replacement', 'replace spark plugs'],
     'cabin dust filter replace': ['cabin filter', 'cabin air filter', 'pollen filter'],
+    'fuel filter replace': ['fuel filter', 'fuel filter replacement', 'replace fuel filter'],
     'coolant replace': ['coolant change', 'coolant replacement', 'replace coolant'],
   }
   return (aliases[norm] ?? []).some(v => names.has(v))

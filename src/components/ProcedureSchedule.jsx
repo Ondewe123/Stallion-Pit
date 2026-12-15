@@ -83,7 +83,7 @@ export default function ProcedureSchedule({ reference, items, onTrack, onTrackAl
         <details key={label} className="maintenance-coverage-fold">
           <summary>{label} · {entries.length}</summary>
           <ul>{entries.map(entry => (
-            <li key={entry.item}><strong>{entry.item}</strong>{entry.basis && <small> ({entry.basis})</small>}<br />{entry.condition}</li>
+            <li key={entry.item}><strong>{entry.item}</strong>{entry.basis && <small> ({entry.basis})</small>}<br />{entry.condition}{entry.href && <> <a href={entry.href} target="_blank" rel="noreferrer">Mercedes PMS reference</a></>}</li>
           ))}</ul>
         </details>
       ))}
