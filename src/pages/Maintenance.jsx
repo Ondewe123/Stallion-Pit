@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useVehicle } from '../contexts/VehicleContext'
 import { supabase } from '../lib/supabase'
-import { DUE_SOON_KM, DUE_SOON_DAYS, evaluate, computeNextDue, byUrgency } from '../lib/calc/maintenance'
+import { DUE_SOON_KM, DUE_SOON_DAYS, evaluate, computeNextDue, recomputeMaintenanceEdit, byUrgency } from '../lib/calc/maintenance'
 import { useSubView } from '../lib/useSubView'
 import ProcedureSchedule from '../components/ProcedureSchedule'
 import { isTracked, linkedMaintenanceOrders, maintenanceCategory } from '../lib/calc/procedureSchedule'
@@ -46,8 +46,15 @@ const STATUS_META = {
 
 function MaintForm({ initial = EMPTY_FORM, onSave, onCancel, saving }) {
   const [form, setForm] = useState({ ...EMPTY_FORM, ...initial })
-  const set = (field, value) => setForm(f => ({ ...f, [field]: value }))
-  const handleSubmit = (e) => { e.preventDefault(); onSave(form) }
+  const [dueOverrides, setDueOverrides] = useState({})
+  const set = (field, value) => {
+    if (field === 'next_due_odometer' || field === 'next_due_date')
+      setDueOverrides(current => ({ ...current, [field]: true }))
+    setForm(f => ({ ...f, [field]: value }))
+  }
+  const computed = recomputeMaintenanceEdit(form, initial, dueOverrides)
+  const dueValue = field => (dueOverrides[field] ? form[field] : computed[field]) ?? ''
+  const handleSubmit = (e) => { e.preventDefault(); onSave(form, dueOverrides) }
 
   return (
     <form onSubmit={handleSubmit} className="maint-form">
@@ -86,15 +93,17 @@ function MaintForm({ initial = EMPTY_FORM, onSave, onCancel, saving }) {
       <div className="form-row-2">
         <div className="form-group">
           <label>Next Due (odometer km)</label>
-          <input type="number" value={form.next_due_odometer}
+          <input type="number" value={dueValue('next_due_odometer')}
             onChange={e => set('next_due_odometer', e.target.value)} placeholder="auto from interval if blank" />
         </div>
         <div className="form-group">
           <label>Next Due (date)</label>
-          <input type="date" value={form.next_due_date}
+          <input type="date" value={dueValue('next_due_date')}
             onChange={e => set('next_due_date', e.target.value)} />
         </div>
       </div>
+
+      <p className="page-sub">Changing an interval or its last-done reading recalculates that due target. You can enter a different target if needed.</p>
 
       <div className="form-row-2">
         <div className="form-group">
@@ -199,11 +208,11 @@ function VehicleMaintenance({ activeVehicle }) {
 
   useEffect(() => { fetchData() }, [fetchData])
 
-  const clean = (form) => {
+  const clean = (form, previous, dueOverrides) => {
     const out = Object.fromEntries(Object.keys(EMPTY_FORM).map(k => [k, form[k]]))
     Object.keys(out).forEach(k => { if (out[k] === '') out[k] = null })
     out.vehicle_id = activeVehicle.id
-    return computeNextDue(out)
+    return previous ? recomputeMaintenanceEdit(out, previous, dueOverrides) : computeNextDue(out)
   }
 
   const handleAdd = async (form) => {
@@ -213,9 +222,9 @@ function VehicleMaintenance({ activeVehicle }) {
     await fetchData(); setSaving(false); setView('list')
   }
 
-  const handleEdit = async (form) => {
+  const handleEdit = async (form, dueOverrides) => {
     setSaving(true); setError(null)
-    const { error } = await supabase.from('maintenance_schedules').update(clean(form)).eq('id', selected.id)
+    const { error } = await supabase.from('maintenance_schedules').update(clean(form, selected, dueOverrides)).eq('id', selected.id).eq('vehicle_id', activeVehicle.id)
     if (error) { setError(error.message); setSaving(false); return }
     await fetchData(); setSaving(false); setView('list')
   }
