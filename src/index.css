@@ -1729,6 +1729,7 @@ a.row-btn { text-decoration: none; display: inline-flex; align-items: center; }
 .wr-colours-dot { width: 16px; height: 10px; border-radius: 2px; border: 1px solid var(--border-strong); background: var(--surface); }
 .wr-colours.on .wr-colours-dot { background: linear-gradient(90deg, #1f9a3a 0 36%, #fff 36% 64%, #1f9a3a 64%); border-color: #222; }
 .wr-colours.on { border-color: var(--accent); }
+.wr-caution { color: var(--text); border-left: 3px solid var(--warning-border); padding-left: 6px; }
 .wr-ring { fill: none; stroke: #0a7cff; stroke-dasharray: 4 3; }
 .wr-wires { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
 .wr-wire { all: unset; box-sizing: border-box; width: 100%; display: flex; align-items: flex-start; gap: 8px; padding: 5px 6px; border-radius: 3px; cursor: pointer; font-size: 13px; line-height: 1.35; }

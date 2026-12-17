@@ -17,7 +17,7 @@ function Colour({ code }) {
   return <span className="wr-colour"><b>{code}</b>{name && <> = {name}</>}</span>
 }
 
-function WireDetails({ d, nets, onPin, onJump, onShow }) {
+function WireDetails({ d, nets, caution, onPin, onJump, onShow }) {
   const infos = nets.map(n => netInfo(d, n)).filter(Boolean)
   if (!infos.length) return null
   const all = k => [...new Set(infos.flatMap(i => i[k]))]
@@ -35,6 +35,7 @@ function WireDetails({ d, nets, onPin, onJump, onShow }) {
       {jumps.length > 0 && <div className="wr-row"><span className="wr-k">Continues</span><span className="wr-chips">{jumps.map((j, i) => <button key={i} type="button" className="wr-chip" onClick={() => onJump(j)}>track {j.from} → {j.to}</button>)}</span></div>}
       {tracks.length > 0 && <div className="wr-row"><span className="wr-k">{d.rows ? 'Columns' : 'Tracks'}</span><span>{Math.min(...tracks)}{Math.max(...tracks) !== Math.min(...tracks) ? `–${Math.max(...tracks)}` : ''}</span></div>}
       <div className="wr-actions"><button type="button" className="btn-secondary" onClick={onShow}>Show whole wire</button></div>
+      {caution && <p className="wr-note wr-caution">{caution}</p>}
       <p className="wr-note">Lit up from the drawing’s own lines and junction dots. Splices and earths named under “Joins” connect to other wires too: tap one to find them.</p>
     </div>
   )
@@ -47,7 +48,7 @@ function swatchStyle(code, fallback) {
   return { background: stripe ? `linear-gradient(90deg, ${main} 36%, ${stripe} 36% 64%, ${main} 64%)` : main }
 }
 
-function PartWires({ d, code, groups, real, onPick, onShow }) {
+function PartWires({ d, code, groups, real, caution, onPick, onShow }) {
   return (
     <div className="wr-detail">
       <div className="wr-detail-head">Wires at {code} <span className="wr-muted">{groups.length}</span></div>
@@ -69,6 +70,7 @@ function PartWires({ d, code, groups, real, onPick, onShow }) {
         })}
       </ol>
       <div className="wr-actions"><button type="button" className="btn-secondary" onClick={onShow}>Show all these wires</button></div>
+      {caution && <p className="wr-note wr-caution">{caution}</p>}
       <p className="wr-note">{real ? 'Swatches show each wire’s insulation colour (stripe in the middle).' : 'Each wire that ends at this part has its own colour.'} Tap one for its full details.</p>
     </div>
   )
@@ -289,6 +291,8 @@ export default function Wiring() {
   const canPaint = hasRealColours(d)
   const real = canPaint && coloursOn
   const pieces = useMemo(() => (real ? wirePieces(d) : []), [d, real])
+  // Mercedes WIS only has facelift (1.6.97+) wiring: say so wherever a colour is shown
+  const caution = real && index?.note ? 'Colours come from the facelift wiring and may differ on your car: check the wire before you cut or join it.' : null
   const paint = useMemo(() => (pieces.length ? <WirePaint pieces={pieces} /> : null), [pieces])
   const topText = useMemo(() => (pieces.length ? textOnlyMarkup(d.markup) : null), [d, pieces])
 
@@ -400,8 +404,8 @@ export default function Wiring() {
     : (
       <>
         {tokenPanel}
-        {groups.length > 0 && selTok && <PartWires d={d} code={selTok.t} groups={groups} real={real} onShow={() => focusNets(nets)} onPick={g => { select({ kind: 'net' }, g); focusNets(g) }} />}
-        {nets.length > 0 && !groups.length && <WireDetails d={d} nets={nets} onPin={searchFor} onShow={() => focusNets(nets)} onJump={j => {
+        {groups.length > 0 && selTok && <PartWires d={d} code={selTok.t} groups={groups} real={real} caution={caution} onShow={() => focusNets(nets)} onPick={g => { select({ kind: 'net' }, g); focusNets(g) }} />}
+        {nets.length > 0 && !groups.length && <WireDetails d={d} nets={nets} caution={caution} onPin={searchFor} onShow={() => focusNets(nets)} onJump={j => {
           const m = j.mate != null ? d.refs[j.mate] : null
           if (m) focus(m.x, m.y - 30)
           else if (d.tracks[j.to] != null) focus(d.tracks[j.to], d.h * 0.6)
@@ -462,7 +466,7 @@ export default function Wiring() {
           <button type="button" className="btn-secondary wr-step" onClick={() => zoomBy(1.5)} aria-label="Zoom in">+</button>
           <button type="button" className="btn-secondary" onClick={fit}>Fit</button>
           {canPaint && <button type="button" className={coloursOn ? 'btn-secondary wr-colours on' : 'btn-secondary wr-colours'} aria-pressed={coloursOn} aria-label="Wire colours" onClick={toggleColours}
-            title={coloursOn ? 'Showing real wire colours from the manual. Tap for the plain drawing.' : 'Show real wire colours from the manual'}>
+            title={(coloursOn ? 'Showing real wire colours from the manual. Tap for the plain drawing.' : 'Show real wire colours from the manual') + (index?.note ? ` ${index.note.short}: colours may differ on your car.` : '')}>
             <span className="wr-colours-dot" aria-hidden="true" /><span className="wr-wide">Colours</span>
           </button>}
         </div>

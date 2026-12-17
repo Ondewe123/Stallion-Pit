@@ -214,15 +214,32 @@ describe('real wire colours', () => {
     expect(wirePieces(strip).find(x => x.k === 1).code).toBe('sw')
   })
 
-  it('only paints ElsaWin-style strips', () => {
+  it('paints only diagrams that print colour codes', () => {
     expect(hasRealColours(strip)).toBe(true)
-    expect(hasRealColours({ ...strip, tokens: strip.tokens.map(t => ({ ...t, r: 90 })) })).toBe(false)
-    expect(wirePieces({ ...strip, sheets: undefined })).toEqual([])
+    expect(hasRealColours({ ...strip, tokens: strip.tokens.filter(t => t.k !== 'colour') })).toBe(false)
+    expect(wirePieces({ ...strip, tokens: strip.tokens.filter(t => t.k !== 'colour') })).toEqual([])
+  })
+
+  it('Mercedes WIS: a sideways label paints the lines on both sides of its gap, not the box', () => {
+    // made-up sheet: a line broken at y 40-60 for a sideways 'gn/vi' label, a connector box,
+    // and a parallel wire 10 units to the right that must stay unpainted
+    const wis = {
+      w: 100, h: 100, markup: '',
+      tokens: [{ t: 'gn/vi', x: 42.5, y: 52, k: 'colour', p: 0, r: 90 }],
+      nets: [
+        { r: [[50, 10, 0, 30, 0], [48, 8, 2.5, 2.5, 0]], ends: [] },
+        { r: [[50, 60, 0, 30, 0]], ends: [] },
+        { r: [[60, 10, 0, 80, 0]], ends: [] },
+      ],
+    }
+    const p = wirePieces(wis)
+    expect(p.map(x => [x.net, x.code]).sort()).toEqual([[0, 'gn/vi'], [1, 'gn/vi']])
   })
 
   it('maps codes to main colour and stripe', () => {
     expect(insulation('ge/gn')).toEqual([INSULATION.ge, INSULATION.gn])
     expect(insulation('sw')).toEqual([INSULATION.sw, null])
+    expect(decodeColour('nf')).toBe('natural (uncoloured)')
   })
 
   it('keeps only the labels for the layer drawn on top', () => {
