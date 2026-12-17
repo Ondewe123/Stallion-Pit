@@ -67,3 +67,19 @@
 .fill-group-chev { font-size: 22px; line-height: 1; color: var(--accent); transition: transform .18s ease; }
 .fill-group-chev.open { transform: rotate(90deg); }
 @media (prefers-reduced-motion: reduce) { .fill-group-chev { transition: none; } }
+
+/* Fin fuel payments waiting for an odometer photo */
+.fin-waiting { margin-bottom: 4px; }
+.fin-waiting-note { margin: -4px 0 10px; font-size: 12.5px; color: var(--text-muted); }
+.fill-card-pending { border-style: dashed; box-shadow: none; }
+.fill-card-pending .fill-card-main { cursor: default; }
+.fill-tag-waiting { border: 1.5px solid var(--warning-border); color: var(--warning-strong); }
+.fin-older { margin: 8px 0 4px; font-size: 12.5px; color: var(--text-muted); }
+.fin-older summary { cursor: pointer; padding: 4px 0; }
+.fin-older ul { margin: 4px 0 0; padding: 0 0 0 16px; display: grid; gap: 2px; }
+.fin-older li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+@media (max-width: 760px) {
+  .fin-waiting .fuel-section-heading { flex-wrap: wrap; row-gap: 2px; }
+  .fin-waiting .fuel-section-heading small { flex-basis: 100%; }
+}
+.fin-waiting-table td:first-child { white-space: nowrap; }

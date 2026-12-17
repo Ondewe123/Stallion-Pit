@@ -14,6 +14,8 @@ import { boughtFromParts } from '../lib/calc/buyPart'
 import { kmThisMonth, avgKmPerMonth } from '../lib/calc/distance'
 import { odometerReading } from '../lib/calc/odometerReading'
 import { fuelUsedByVehicle, fuelPeriods } from '../lib/calc/fuelUsage'
+import { splitPayments, pendingFills, foldPending } from '../lib/calc/finFuel'
+import { fetchFinFuel } from '../lib/finFuelData'
 import '../styles/dashboard.css'
 
 const kes = (n) => Number(n || 0).toLocaleString()
@@ -74,7 +76,7 @@ export default function Dashboard() {
   useEffect(() => {
     let alive = true
     ;(async () => {
-      const [fuel, svc, parts, snags, maint, jobs, codes, scans, faults] = await Promise.all([
+      const [fuel, svc, parts, snags, maint, jobs, codes, scans, faults, fin] = await Promise.all([
         supabase.from('fuel_logs').select('vehicle_id, is_partial, logged_at, odometer_km, volume_litres, total_cost_kes, exclude_from_economy'),
         supabase.from('service_logs').select('vehicle_id, serviced_at, odometer_km, total_cost_kes, category'),
         supabase.from('parts').select('vehicle_id, part_number, oem_number, purchased_at, total_cost_kes, part_name, status, notes'),
@@ -84,12 +86,14 @@ export default function Dashboard() {
         supabase.from('dtc_codes').select('vehicle_id,module,code,scan_id,snag_id'),
         supabase.from('dtc_scans').select('vehicle_id,id,scanned_at'),
         supabase.from('known_faults').select('vehicle_id,snag_id,title'),
+        fetchFinFuel(),
       ])
       if (!alive) return
       setData({
         incomplete: [fuel,svc,parts,snags,maint,jobs,codes,scans,faults].some(r=>r.error),
         codes: codes.data || [], scans: scans.data || [], faults: faults.data || [],
         fuel: fuel.data || [],
+        fin,
         svc: svc.data || [],
         parts: parts.data || [],
         snags: snags.data || [],
@@ -128,7 +132,9 @@ export default function Dashboard() {
   const fleetOpenSnags = data.snags.filter(n => ACTIVE_SNAG.includes(n.status)).length
   const fleetOverdue = data.maint.filter(m => evalMaint(m, odoBy[m.vehicle_id]).status === 'overdue').length
 
-  const fuelUsed = fuelUsedByVehicle(data.fuel, vehicles, new Date())
+  // Fin fuel payments with no fill yet count as fuel bought (see FuelLog).
+  const finPending = (vehicles || []).flatMap(v => pendingFills(splitPayments(data.fin.payments, v).waiting, data.fin.prices))
+  const fuelUsed = fuelUsedByVehicle([...data.fuel, ...finPending], vehicles, new Date())
   const periods = fuelPeriods(new Date())
 
   const av = activeVehicle
@@ -150,8 +156,10 @@ export default function Dashboard() {
   const kmMonth = kmThisMonth(odoReadings)
   const avgKmMonth = avgKmPerMonth(odoReadings)
   const check = inspectFuel(fuelDesc)
-  const lkm = check.flags.some(f=>fuelDesc.slice(0,10).includes(f.row)) ? null : consumption(check.clean, 10)
-  const econ = economyTotals(check.clean, 10)
+  const avPending = finPending.filter(p => p.vehicle_id === avId)
+  const econLogs = foldPending(check.clean, avPending).logs
+  const lkm = check.flags.some(f=>fuelDesc.slice(0,10).includes(f.row)) ? null : consumption(econLogs, 10)
+  const econ = economyTotals(econLogs, 10)
   const kesPerKm = lkm!=null && econ.distance > 0 && econ.cost > 0 ? econ.cost / econ.distance : null
   const figures = economyFigures(av)
   const avFuel = fuelUsed.find(v => v.id === avId)
@@ -169,7 +177,7 @@ export default function Dashboard() {
 
   const total = (arr, f) => arr.filter(f).reduce((s, x) => s + Number(x.total_cost_kes || 0), 0)
   const spend = {
-    fuel: { mtd: total(fuelDesc, f => mtd(f.logged_at)), d30: total(fuelDesc, f => in30(f.logged_at)) },
+    fuel: { mtd: total([...fuelDesc, ...avPending], f => mtd(f.logged_at)), d30: total([...fuelDesc, ...avPending], f => in30(f.logged_at)) },
     service: { mtd: total(avSvc, s => mtd(s.serviced_at)), d30: total(avSvc, s => in30(s.serviced_at)) },
     parts: { mtd: total(avParts, p => mtd(p.purchased_at)), d30: total(avParts, p => in30(p.purchased_at)) },
   }

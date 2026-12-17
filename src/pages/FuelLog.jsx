@@ -12,6 +12,8 @@ import { correctedConsumption, economyTotals, rolling, num, withDerived, GAP_HIN
 import { economyFigures, economyZone, ECONOMY_SCALE } from '../lib/calc/economyBands'
 import { groupFillsByYear } from '../lib/calc/fillGroups'
 import { fuelUsedByVehicle, fuelPeriods } from '../lib/calc/fuelUsage'
+import { splitPayments, pendingFills, foldPending, sumPending } from '../lib/calc/finFuel'
+import { fetchFinFuel, setNotFuel } from '../lib/finFuelData'
 import '../styles/fuel.css'
 import { cleanFuelLog } from '../lib/fuelForm'
 import { useChartTheme } from '../lib/chartTheme'
@@ -39,14 +41,14 @@ const MON = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT
 const pct = (v) => `${((Math.min(ECONOMY_SCALE.max, Math.max(ECONOMY_SCALE.min, v)) - ECONOMY_SCALE.min) / (ECONOMY_SCALE.max - ECONOMY_SCALE.min)) * 100}%`
 
 // Rolling consumption on the car's factory bands, plus running-cost tiles.
-function FuelSummary({ logs, vehicle, uncertain }) {
+function FuelSummary({ logs, usedRows, vehicle, uncertain }) {
   const value = uncertain ? null : correctedConsumption(logs, 10)
   const figures = economyFigures(vehicle)
   const zone = economyZone(value, figures)
   const econ = economyTotals(logs, 10)
   const kesPerKm = !uncertain && econ.distance > 0 && econ.cost > 0 ? econ.cost / econ.distance : null
   const periods = fuelPeriods(new Date())
-  const used = fuelUsedByVehicle(logs, [vehicle], new Date())[0]
+  const used = fuelUsedByVehicle(usedRows || logs, [vehicle], new Date())[0]
   const cityEnd = figures?.city ?? ECONOMY_SCALE.max
   return (
     <section className="fuel-summary" aria-label="Fuel consumption and cost">
@@ -162,6 +164,89 @@ function FillCards({ logs, derivedById, onEdit, onDelete, deleteConfirm, setDele
         )
       })}
     </div>
+  )
+}
+
+const shortDate = (iso) => { const [, m, d] = String(iso || '').split('-'); return { d: d || '—', m: MON[Number(m) - 1] || '' } }
+const kes = (n) => Math.round(Number(n) || 0).toLocaleString()
+
+// Fin fuel payments that no fill accounts for yet. Waiting rows are counted; older
+// unmatched payments are listed for checking only.
+function NotFuelButton({ id, busy, onMark }) {
+  return <button className="row-btn" disabled={busy === id} onClick={() => onMark(id, true)} title="Filed under fuel in Fin by mistake: stop counting it here">Not fuel</button>
+}
+
+function WaitingPayments({ rows, older, notFuel, busy, onMark }) {
+  if (!rows.length && !older.length && !notFuel.length) return null
+  const sum = sumPending(rows)
+  return (
+    <section className="fin-waiting" aria-label="Fuel payments waiting for a photo">
+      {rows.length > 0 && (
+        <>
+          <div className="fuel-section-heading"><h3>Waiting for photo</h3><span aria-hidden="true" /><small>{sum.count} from Fin · KES {kes(sum.kes)} · ~{sum.litres.toFixed(1)} L</small></div>
+          <p className="fin-waiting-note">Paid in Fin, no odometer reading yet. Counted in fuel used now; counted in KES/km and L/100 km once the next reading is logged.</p>
+          <div className="fill-cards fin-waiting-cards">
+            {rows.map(r => {
+              const dt = shortDate(r.logged_at)
+              return (
+                <div key={r.id} className="fill-card fill-card-pending">
+                  <div className="fill-card-main">
+                    <span className="fill-date"><b>{dt.d}</b><small>{dt.m}</small></span>
+                    <span className="fill-body">
+                      <span className="fill-line">
+                        <strong>KES {kes(r.total_cost_kes)}</strong>
+                        <span>{r.litres_known ? `~${r.volume_litres.toFixed(2)} L` : 'litres unknown'}</span>
+                        <em className="fill-tag-waiting">No photo</em>
+                      </span>
+                      <span className="fill-meta">{r.station || 'Station not in Fin'}{r.price_per_litre_kes ? ` · at KES ${r.price_per_litre_kes.toFixed(2)}/L` : ''}</span>
+                    </span>
+                  </div>
+                  <div className="fill-detail"><span>{r.mpesa_ref || ''}</span><NotFuelButton id={r.transaction_id} busy={busy} onMark={onMark} /></div>
+                </div>
+              )
+            })}
+          </div>
+          <div className="table-wrapper fuel-desktop-only">
+            <table className="data-table fin-waiting-table">
+              <thead><tr><th>Date</th><th>Total (KES)</th><th>Est. volume (L)</th><th>KES/L used</th><th>Station (Fin)</th><th>M-Pesa ref</th><th></th></tr></thead>
+              <tbody>
+                {rows.map(r => (
+                  <tr key={r.id}>
+                    <td className="mono">{r.logged_at}</td>
+                    <td className="mono">{kes(r.total_cost_kes)}</td>
+                    <td className="mono">{r.litres_known ? r.volume_litres.toFixed(3) : '—'}</td>
+                    <td className="mono">{r.price_per_litre_kes ? r.price_per_litre_kes.toFixed(2) : 'no price'}</td>
+                    <td style={{ fontSize: 12 }}>{r.station || '—'}</td>
+                    <td className="mono" style={{ fontSize: 12 }}>{r.mpesa_ref || '—'}</td>
+                    <td><NotFuelButton id={r.transaction_id} busy={busy} onMark={onMark} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+      {older.length > 0 && (
+        <details className="fin-older">
+          <summary>{older.length} older Fin fuel {older.length === 1 ? 'payment' : 'payments'} not in the log · not counted</summary>
+          <ul>
+            {older.map(p => (
+              <li key={p.transaction_id}><span className="mono">{p.paid_on}</span> <span className="mono">KES {kes(p.amount_kes)}</span> <span>{p.payee || '—'}</span> <NotFuelButton id={p.transaction_id} busy={busy} onMark={onMark} /></li>
+            ))}
+          </ul>
+        </details>
+      )}
+      {notFuel.length > 0 && (
+        <details className="fin-older">
+          <summary>{notFuel.length} Fin {notFuel.length === 1 ? 'payment' : 'payments'} marked not fuel · not counted</summary>
+          <ul>
+            {notFuel.map(p => (
+              <li key={p.transaction_id}><span className="mono">{p.paid_on}</span> <span className="mono">KES {kes(p.amount_kes)}</span> <span>{p.payee || '—'}</span> <button className="row-btn" disabled={busy === p.transaction_id} onClick={() => onMark(p.transaction_id, false)}>Undo</button></li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </section>
   )
 }
 
@@ -482,6 +567,7 @@ function FuelForm({ initial = EMPTY_FORM, onSave, onCancel, saving, lastOdometer
 export default function FuelLog() {
   const { activeVehicle } = useVehicle()
   const [logs, setLogs] = useState([])
+  const [fin, setFin] = useState({ payments: [], prices: [] })
   const [loading, setLoading] = useState(true)
   const location = useLocation()
   const [subView, setView] = useSubView('list')   // list | add | edit
@@ -507,6 +593,7 @@ export default function FuelLog() {
       .eq('vehicle_id', activeVehicle.id)
       .order('odometer_km', { ascending: false })
     setLogs(data || [])
+    setFin(await fetchFinFuel())
     setLoading(false)
   }, [activeVehicle])
 
@@ -537,6 +624,14 @@ export default function FuelLog() {
     await fetchLogs()
   }
 
+  const [finBusy, setFinBusy] = useState(null)
+  const markNotFuel = async (transactionId, notFuel) => {
+    setListError(null); setFinBusy(transactionId)
+    const msg = await setNotFuel(transactionId, notFuel)
+    if (msg) setListError('Could not update the Fin payment: ' + msg)
+    setFin(await fetchFinFuel()); setFinBusy(null)
+  }
+
   const lastOdometer = logs[0]?.odometer_km || null
 
   // Per-row distance/economy is derived fresh from the sorted logs on every render, so it
@@ -546,6 +641,12 @@ export default function FuelLog() {
     withDerived([...checked].sort((a, b) => num(a.odometer_km) - num(b.odometer_km))).map(d => [d.id, d])
   )
   const latest = logs[0] ? derivedById.get(logs[0].id) : null
+
+  // Fin fuel payments with no fill yet: counted in fuel used now, and in the
+  // distance maths once a later odometer reading closes their interval.
+  const { waiting, older, notFuel } = splitPayments(fin.payments, activeVehicle)
+  const waitingRows = pendingFills(waiting, fin.prices)
+  const { logs: econLogs } = foldPending(checked, waitingRows)
 
   if (!activeVehicle) return (
     <div className="page">
@@ -596,7 +697,7 @@ export default function FuelLog() {
       </div>
       {listError && <div className="form-error">{listError}</div>}
 
-      {logs.length >= 2 && <><FuelNotice rows={logs}/><FuelSummary uncertain={flags.some(f=>logs.slice(0,10).includes(f.row))} logs={checked} vehicle={activeVehicle} /></>}
+      {logs.length >= 2 && <><FuelNotice rows={logs}/><FuelSummary uncertain={flags.some(f=>logs.slice(0,10).includes(f.row))} logs={econLogs} usedRows={[...checked, ...waitingRows]} vehicle={activeVehicle} /></>}
       {logs.length >= 2 && logs.slice(0, 10).every(l => l.is_partial) && (
         <p className="fuel-partial-note">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true"><path d="M12 9v4M12 17h.01" /><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" /></svg>
@@ -605,10 +706,10 @@ export default function FuelLog() {
       )}
 
       {/* Consumption summary */}
-      {logs.length >= 2 && <div className="fuel-desktop-only"><ConsumptionBadge logs={checked} /></div>}
+      {logs.length >= 2 && <div className="fuel-desktop-only"><ConsumptionBadge logs={econLogs} /></div>}
 
       {/* Consumption trend chart */}
-      {logs.length >= 4 && <ConsumptionTrend logs={checked} />}
+      {logs.length >= 4 && <ConsumptionTrend logs={econLogs} />}
 
       {/* Quick stats */}
       {logs.length > 0 && (
@@ -645,6 +746,8 @@ export default function FuelLog() {
           </div>
         </div>
       )}
+
+      <WaitingPayments rows={waitingRows} older={older} notFuel={notFuel} busy={finBusy} onMark={markNotFuel} />
 
       {/* Log table */}
       {loading ? (
