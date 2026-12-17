@@ -70,13 +70,13 @@ export default function ProcedureSchedule({ reference, items, onTrack, onTrackSe
           {canSelect && untracked.length > 0 && <div className="maintenance-pick-toolbar">
             {controls()}<small>Tick the jobs to track. Set a due date or mileage after adding.</small>
           </div>}
-          <div className="table-wrapper">
-          <table className="data-table">
-            <thead><tr><th>Component job</th><th>Category</th><th>Interval</th><th>Source</th><th>Reminder</th></tr></thead>
+          <div className={profile.documentRules ? "table-wrapper vw-programme-list" : "table-wrapper"}>
+          <table className="data-table" role="table">
+            <thead><tr role="row"><th>Component job</th><th>Category</th><th>Interval</th><th>Source</th><th>Reminder</th></tr></thead>
             <tbody>
               {rows.map(rule => (
-                <tr key={rule.item}>
-                  <td className="primary">
+                <tr key={rule.item} role="row">
+                  <td role="cell" className="primary">
                     <div className="maintenance-pick-job">
                       {onTrackSelected && <span className="maintenance-pick-box">
                         {canTrack(rule) && !isTracked(rule, items) && <label>
@@ -91,11 +91,11 @@ export default function ProcedureSchedule({ reference, items, onTrack, onTrackSe
                       <MaintenanceTaskCard label={rule.item} card={findTaskCard(cards, rule)} />
                     </div>
                   </td>
-                  <td>{rule.category}</td>
-                  <td>{rule.intervalLabel || ([rule.km && `${rule.km.toLocaleString()} km`, rule.months && `${rule.months} months`].filter(Boolean).join(' or '))}{rule.fixed && fixedUnverified && !fixedBasis && <><br /><small>Fixed service only</small></>}</td>
-                  <td>{rule.source.id ? <Link to="/procedures" state={{ viewStack: [`p:${rule.source.id}`] }}>{rule.reference}</Link> :
+                  <td role="cell">{rule.category}</td>
+                  <td role="cell">{rule.intervalLabel || ([rule.km && `${rule.km.toLocaleString()} km`, rule.months && `${rule.months} months`].filter(Boolean).join(' or '))}{rule.fixed && fixedUnverified && !fixedBasis && <><br /><small>Fixed service only</small></>}</td>
+                  <td role="cell">{rule.source.id ? <Link to="/procedures" state={{ viewStack: [`p:${rule.source.id}`] }}>{rule.reference}</Link> :
                     <a href={rule.source.href} target="_blank" rel="noreferrer">{rule.reference}</a>}</td>
-                  <td>{loading ? 'Checking…' : trackerUnavailable ? 'Unavailable' : isTracked(rule, items) ? 'Tracked' : !canTrack(rule) ? (rule.referenceOnly ? 'Reference only' : 'Verify service mode') : (
+                  <td role="cell">{loading ? 'Checking…' : trackerUnavailable ? 'Unavailable' : isTracked(rule, items) ? 'Tracked' : !canTrack(rule) ? (rule.referenceOnly ? 'Reference only' : 'Verify service mode') : (
                     <button type="button" className="row-btn" onClick={() => onTrack(rule)}>Track</button>
                   )}</td>
                 </tr>

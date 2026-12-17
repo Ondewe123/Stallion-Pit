@@ -204,6 +204,7 @@ try {
       await press(wipers)
       await programme.getByText(/spray aim/).waitFor()
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth),0)
+      if (viewport.width<600) assert.equal(await programme.locator('.table-wrapper').evaluate(el=>el.scrollWidth-el.clientWidth),0,'Polo dates and tracking must fit phone width')
       assert.equal(writes.length,0,'Viewing or selecting the basis must not write')
       await page.screenshot({path:path.join(output,`${viewport.width}-polo-programme.png`),animations:'disabled'})
       console.log(`Polo maintenance: ${viewport.width}×${viewport.height}, VW sources, fixed-service guard, reference-only timing belt, no writes`)
