@@ -41,3 +41,35 @@ it('adds only ticked, untracked jobs after confirmation and keeps the ticks on f
     delete globalThis.React
   }
 })
+
+it('does not enable unverified fixed jobs or milestone-based references without the appropriate basis', async () => {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  globalThis.React = React
+  const host = document.createElement('div')
+  const root = createRoot(host)
+  const docs = ['Fixed inspection', 'Independent change', 'Milestone'].map((item,i)=>({
+    rule:{item,fixed:i===0,referenceOnly:i===2,source:{href:'https://example.invalid'}},
+    task:{aliases:[],summary:[]},references:[],worksheet:{},
+  }))
+  const save=vi.fn().mockResolvedValue(true)
+  const box=label=>host.querySelector(`input[aria-label="Select ${label} to track"]`)
+  try {
+    await act(()=>root.render(<MemoryRouter><ProcedureSchedule
+      reference={{profile:{fixedMode:'unknown',documentRules:docs,rules:[]},cards:docs,result:{}}}
+      items={[]} onTrackSelected={save} onTrack={()=>{}} /></MemoryRouter>))
+    expect(box('Fixed inspection')).toBeNull()
+    expect(box('Milestone')).toBeNull()
+    expect(box('Independent change')).not.toBeNull()
+    await act(()=>host.querySelector('.maintenance-fixed-basis input').click())
+    expect(box('Fixed inspection')).not.toBeNull()
+    expect(box('Milestone')).toBeNull()
+    await act(()=>box('Independent change').click())
+    expect(save).not.toHaveBeenCalled()
+    await act(()=>[...host.querySelectorAll('button')].find(b=>/^Track selected/.test(b.textContent)).click())
+    expect(save.mock.calls[0][0].map(r=>r.item)).toEqual(['Independent change'])
+  } finally {
+    await act(()=>root.unmount())
+    delete globalThis.IS_REACT_ACT_ENVIRONMENT
+    delete globalThis.React
+  }
+})

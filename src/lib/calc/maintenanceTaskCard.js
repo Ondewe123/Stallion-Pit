@@ -60,7 +60,7 @@ const sourceInfo = (source, code) => ({
 })
 
 export function resolveTaskCards(profile, procedures) {
-  return sourcedItems(profile, procedures).map(rule => {
+  const linked = sourcedItems(profile, procedures).map(rule => {
     const task = CARDS[rule.item]
     if (!task) return null
     const references = task.refs.map(code => {
@@ -69,6 +69,19 @@ export function resolveTaskCards(profile, procedures) {
     })
     return { rule, task, references, worksheet: sourceInfo(rule.source, rule.reference) }
   }).filter(Boolean)
+  const catalogue = profile?.documentRules || []
+  const matched = new Map(linked.map(card => [card.rule.item, card]))
+  if (!catalogue.length) return linked
+  return catalogue.map(rule => {
+    const imported = matched.get(rule.item)
+    if (imported) return {
+      ...imported,
+      task: rule.task,
+      references: [imported.worksheet],
+      worksheet: rule.source,
+    }
+    return { rule, task: rule.task, references: rule.method ? [rule.method] : [], worksheet: rule.source }
+  })
 }
 
 export function findTaskCard(cards, item) {

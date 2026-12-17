@@ -29,3 +29,7 @@
 .maintenance-tracked-specs { margin: 8px 0 0; }
 .maintenance-tracked-specs dt { margin-top: 6px; font-weight: 600; }
 .maintenance-tracked-specs dd { margin: 0; white-space: pre-wrap; }
+
+.maintenance-fixed-basis { display:flex; align-items:flex-start; gap:10px; margin:0 0 12px; padding:9px 10px; border:1px solid var(--border); border-radius:6px; color:var(--text); }
+.maintenance-fixed-basis input { margin-top:3px; }
+.maintenance-fixed-basis small { display:block; margin-top:3px; color:var(--text-muted); }
