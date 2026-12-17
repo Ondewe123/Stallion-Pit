@@ -1,3 +1,5 @@
+import SharedSetup from '../components/SharedSetup'
+import { planSetup } from '../lib/procedures/sharedSetup'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useVehicle } from '../contexts/VehicleContext'
@@ -265,6 +267,8 @@ function ProcedureDetail({ id, focus, refFrom, snagContext, onBack, onUse, onCha
             : <button className="row-btn row-btn-danger" onClick={() => setConfirmDelete(true)}>Delete</button>}
         </div>
       </div>
+
+      <SharedSetup key={proc.id} active={{vehicle:proc.vehicle_id,procedureId:proc.id,...planSetup(proc.tools,proc.procedure_steps)}} title={proc.title} />
 
       {(proc.specs || []).length > 0 && (
         <div className="card proc-block">

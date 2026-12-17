@@ -82,3 +82,19 @@
 @media (min-width: 900px) { .wis-pin img { height: 120px; max-width: 40%; } }
 .proc-figure img { cursor: zoom-in; }
 .proc-figure-btn { display: block; padding: 0; border: 0; background: none; max-width: 100%; }
+.shared-setup-head { display:flex; align-items:center; justify-content:space-between; gap:8px 16px; flex-wrap:wrap }
+.shared-setup-head h3 { margin:0; }
+.shared-setup-head .page-sub { margin:3px 0 0; }
+.shared-setup-head [aria-pressed=true] { border-color:var(--accent-dim); color:var(--accent); background:var(--accent-soft); }
+.shared-setup-list { padding:0; margin:8px 0; list-style:none; }
+.shared-setup-list li { padding:5px 0; display:flex; align-items:center; justify-content:space-between; gap:6px 12px; border-top:1px solid var(--border); }
+.shared-setup-list li:last-child { border-bottom:1px solid var(--border); }
+.shared-setup-body { display:grid; gap:3px; line-height:1.35; min-width:0; overflow-wrap:anywhere; }
+.shared-setup-meta { font-size:12px; color:var(--text-muted); }
+.shared-setup-list button { flex:none; }
+.shared-setup-empty { padding:9px 0; }
+@media (max-width:600px) {
+  .shared-setup .proc-source { margin-bottom:0; }
+}
+.shared-setup .row-btn { min-height:32px; }
+@media (max-width:1100px) { .shared-setup .row-btn { min-height:44px; } }

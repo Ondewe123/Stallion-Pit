@@ -30,15 +30,28 @@ const uid='11111111-1111-4111-8111-111111111111'
 const user={id:uid,email:'sample@example.invalid',role:'authenticated',app_metadata:{},user_metadata:{}}
 const session={access_token:'synthetic',refresh_token:'synthetic',expires_at:Math.floor(Date.now()/1000)+3600,user}
 const car={id:'00000000-0000-4000-8000-000000000001',user_id:uid,name:'Mercedes · Sample',make:'Mercedes-Benz',model:'C180',year:1996,engine_code:'M111.920',option_codes:['580'],is_active:true}
+const polo={id:'00000000-0000-4000-8000-000000000002',user_id:uid,name:'Polo · Sample',make:'Volkswagen',model:'Polo',year:2004,is_active:true}
+const fixtureProc=(id,vehicle,title,tools,text)=>({id, vehicle_id:vehicle.id, title,tools,status:'draft',sources:[],system:'Sample',procedure_parts:[],procedure_steps:text.map((t,i)=>({id:id+'-s'+i,step_no:i+1,text:t,phase:'Test'})),procedure_runs:[]})
+const fixtureRun=(id,proc,status='planned',done=false)=>({
+ id,vehicle_id:proc.vehicle_id,procedure_id:proc.id,procedures:proc,status,
+ procedure_run_steps:proc.procedure_steps.map(s=>({step_no:s.step_no,step_text_snapshot:s.text,phase_snapshot:s.phase,done_at:done?'2026-12-16T01:00:00Z':null,skipped:false})),
+})
+const scan=fixtureProc('scan-proc',car,'Sample diagnostic plan',['ThinkDiag'],['Record OBD live data.'])
+const idle=fixtureProc('idle-proc',car,'Sample warm-idle readings',['OBD-II scanner'],['Prepare a report.','Record OBD live data.'])
+const other=fixtureProc('polo-proc',polo,'Sample Polo scan',['OBD scanner'],['Record OBD live data.'])
+const brakes=fixtureProc('brake-proc',car,'Sample left pad plan',[],['Remove the front left wheel.','Record the pad condition.'])
+const hose=fixtureProc('hose-proc',car,'Sample left hose plan',[],['Prepare the job card.','Remove the left front wheel.'])
+const finished=fixtureProc('finished-proc',car,'Sample finished scan',['OBD scanner'],['Record OBD live data.'])
 const canned={
- vehicles:[car],
+ vehicles:[car,polo],
  maintenance_schedules:[{id:'sched-1',vehicle_id:car.id,item:'Spark Plugs',priority:3,is_active:true,parts_needed:'Original long notes kept in the details. '.repeat(14),torque_spec:'Representative value',distance_interval_km:30000,time_interval_months:24,last_done_date:'2026-10-10',next_due_odometer:303145}],
  fuel_logs:[{id:'fuel-1',vehicle_id:car.id,odometer_km:294152,logged_at:'2026-12-02',fuel_grade:'Petrol',volume_litres:30,total_cost_kes:6000,price_per_litre_kes:200,is_partial:false}],
  service_logs:[{id:'service-1',vehicle_id:car.id,service_type:'Oil and filter',performed_at:'2026-09-13',odometer_km:288410,total_cost_kes:3100}],
  work_orders:[{id:'work-1',vehicle_id:car.id,title:'Sample front brake inspection',opened_at:'2026-12-11',status:'Open',work_order_parts:[],work_order_schedule_items:[]}],
  snags:[{id:'snag-1',vehicle_id:car.id,title:'Sample washer spray check',reported_at:'2026-12-11',status:'Open',severity:'Low'}],
  parts:[{id:'part-1',vehicle_id:car.id,part_name:'Oil filter',part_number:'EXAMPLE-1',status:'In Stock',purchased_at:'2026-12-05',quantity:1,total_cost:2400}],
- procedures:[{id:'proc-1',vehicle_id:car.id,job_key:'wis-ap0020p0014a',title:'00.20 Maintenance service every 30 000 km/2 years',status:'draft',summary:'Sample manufacturer procedure',procedure_steps:[],procedure_runs:[]}],
+ procedure_runs:[fixtureRun('scan-run',scan,'in_progress'),fixtureRun('idle-run',idle),fixtureRun('polo-run',other),fixtureRun('left-pad-run',brakes,'in_progress'),fixtureRun('left-hose-run',hose),fixtureRun('finished-run',finished,'done',true)],
+ procedures:[scan,idle,other,brakes,hose,finished,{id:'proc-1',vehicle_id:car.id,job_key:'wis-ap0020p0014a',title:'00.20 Maintenance service every 30 000 km/2 years',status:'draft',summary:'Sample manufacturer procedure',procedure_steps:[],procedure_runs:[]}],
  parts_store_catalogues:[{user_id:uid,revision:1,stock:{boxes:[{id:'box-001',code:'BOX-001',name:'Engine spares',shelf:'Garage shelf A'}],parts:[{id:'boxpart-1',box:'box-001',name:'Throttle body',quantity:1,donor:'Mercedes C180',condition:'Used'}],history:[],next:2}}],
 }
 const allRoutes=['/parts','/parts-store','/parts-store/box-001','/maintenance','/','/backup','/analysis','/dtc','/fuel','/procedures','/routes','/snags','/work-orders']
@@ -47,6 +60,7 @@ const routes=theme==='light'?allRoutes.slice(0,4):allRoutes
 const viewports=[{width:1440,height:900},{width:1024,height:768},{width:390,height:844}]
 const metrics=[]
 const isAudit=process.env.UI_AUDIT_ONLY==='1'
+const checkSetup=theme==='dark'&&!isAudit
 const readCss=(locator)=>locator.evaluate(el=>{
  const s=getComputedStyle(el)
  return {fontFamily:s.fontFamily,fontSize:s.fontSize,fontWeight:s.fontWeight,lineHeight:s.lineHeight,letterSpacing:s.letterSpacing,textTransform:s.textTransform,color:s.color}
@@ -72,7 +86,12 @@ try {
       if(url.origin!==db) return route.abort()
       if(req.method()!=='GET'&&req.method()!=='HEAD') return route.fulfill({status:409,json:{message:'Read-only design fixture'}})
       if(url.pathname==='/auth/v1/user') return route.fulfill({json:user})
-      const table=url.pathname.split('/').at(-1), rows=canned[table]||[]
+      const table=url.pathname.split('/').at(-1)
+      const rows=(canned[table]||[]).filter(row=>[...url.searchParams].every(([key, cond])=>{
+        if (cond.startsWith('eq.') && ['id','vehicle_id','is_active'].includes(key)) return String(row[key])===cond.slice(3)
+        if (cond.startsWith('in.(') && ['vehicle_id','status'].includes(key)) return cond.slice(4,-1).split(',').includes(row[key])
+        return true
+      }))
       const single=(req.headers().accept||'').includes('application/vnd.pgrst.object+json')
       return route.fulfill({headers:{'access-control-allow-origin':'*','content-range':`0-${Math.max(0,rows.length-1)}/${rows.length}`},json:single?(rows[0]||null):rows})
     })
@@ -116,6 +135,56 @@ try {
         await spark.locator('summary').click()
         await spark.getByText('Representative value',{exact:true}).waitFor()
       }
+    }
+    if (checkSetup) {
+      const reads = []
+      const writes = []
+      page.on('request',r=>{
+        const url=new URL(r.url())
+        if (url.origin!==db) return
+        if (r.method()!=='GET' && r.method()!=='HEAD') writes.push(r.method()+' '+url.pathname)
+        if (url.pathname.endsWith('/procedure_runs') && url.searchParams.has('status')) reads.push(url.searchParams)
+      })
+      await page.goto(base+'/procedures/run/scan-run',{waitUntil:'domcontentloaded'})
+      const card=page.getByRole('region',{name:'While you’re at it',exact:true})
+      const open=title=>card.getByRole('button',{name:'Open '+title,exact:true})
+      const press=async locator=>{ if (viewport.width<600) await locator.tap(); else await locator.click() }
+      await open('Sample warm-idle readings').waitFor()
+      assert.equal(await open('Sample Polo scan').count(),0)
+      assert.equal(await open('Sample finished scan').count(),0)
+      assert.ok(reads.some(p=>p.get('vehicle_id')==='in.('+car.id+')'&&p.get('status')==='in.(planned,in_progress)'))
+      assert.equal(await card.evaluate(el=>el.scrollWidth-el.clientWidth),0)
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth),0)
+      if(viewport.width<=1100) assert.ok(await open('Sample warm-idle readings').evaluate(el=>el.getBoundingClientRect().height>=44))
+      await page.screenshot({path:path.join(output,`${viewport.width}-setup-scan.png`),animations:'disabled'})
+      await press(open('Sample warm-idle readings'))
+      await page.waitForURL('**/procedures/run/idle-run')
+      await page.locator('#step-2.is-ref-focus').waitFor()
+      assert.match(await page.locator('.page-header h2').innerText(),/warm-idle/i)
+      await press(page.getByRole('button',{name:'← Back to Sample diagnostic plan',exact:true}))
+      await open('Sample warm-idle readings').waitFor()
+      await press(card.getByRole('button',{name:'Scanner out',exact:true}))
+      await open('Sample Polo scan').waitFor()
+      assert.ok(reads.some(p=>p.get('vehicle_id')==='in.('+car.id+','+polo.id+')'))
+      await press(open('Sample Polo scan'))
+      await page.waitForURL('**/procedures/run/polo-run')
+      await page.locator('#step-1.is-ref-focus').waitFor()
+      assert.match(await page.locator('.page-header .page-sub').innerText(),/Polo/i)
+      await page.goto(base+'/procedures/run/left-pad-run',{waitUntil:'domcontentloaded'})
+      await open('Sample left hose plan').waitFor()
+      assert.match(await card.innerText(),/Front-left wheel off/i)
+      assert.equal(await open('Sample Polo scan').count(),0)
+      await page.screenshot({path:path.join(output,`${viewport.width}-setup-wheel.png`),animations:'disabled'})
+      await press(open('Sample left hose plan'))
+      await page.locator('#step-2.is-ref-focus').waitFor()
+      await page.goto(base+'/procedures',{waitUntil:'domcontentloaded'})
+      await page.getByRole('searchbox').fill('Sample diagnostic plan')
+      await press(page.getByRole('button',{name:'Sample diagnostic plan',exact:true}))
+      await open('Sample warm-idle readings').waitFor()
+      assert.equal(await open('Sample diagnostic plan').count(),0,'Do not suggest a run for the procedure already open')
+      await page.screenshot({path:path.join(output,`${viewport.width}-setup-procedure.png`),animations:'disabled'})
+      assert.equal(writes.length,0,'Suggestions and navigation must be read-only')
+      console.log(`Shared setup: ${viewport.width}×${viewport.height}, scanner, both cars, access, exact steps, Back, no writes`)
     }
     await context.close()
   }

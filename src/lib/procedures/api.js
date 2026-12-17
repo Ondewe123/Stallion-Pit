@@ -168,7 +168,7 @@ export function getRun(runId) {
   return wrap(async () => {
     const { data, error } = await supabase
       .from('procedure_runs')
-      .select('*, procedure_run_steps(*), procedures(id, title, updated_at, sources, external_key), snags(id, title)')
+      .select('*, procedure_run_steps(*), procedures(id, title, updated_at, sources, external_key, tools), snags(id, title)')
       .eq('id', runId)
       .single()
     if (error) return { data: null, error }
@@ -313,4 +313,16 @@ export async function getWisNames() {
   } catch {
     return null
   }
+}
+
+// Suggestions only. Everything is read through the existing owner-only RLS.
+export function listSharedSetupRuns(vehicleIds) {
+  return wrap(async () => {
+    if (!vehicleIds.length) return {data:[],error:null}
+    return fetchAllRows(() => supabase.from('procedure_runs')
+      .select('id,vehicle_id,procedure_id,snag_id,work_order_id,status,procedures(id,vehicle_id,title,tools),snags(id,vehicle_id,status,title),work_orders(id,vehicle_id,status,target_date),procedure_run_steps(step_no,step_text_snapshot,done_at,skipped,client_updated_at)')
+      .in('vehicle_id',vehicleIds)
+      .in('status',['planned','in_progress'])
+      .order('id'),100)
+  })
 }
