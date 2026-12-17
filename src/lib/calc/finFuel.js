@@ -21,14 +21,17 @@ export function priceOn(prices, dateISO) {
 // Payments on or after the car's start day are fills waiting for their photo (counted);
 // older ones are only listed for checking (not counted), because before that day the
 // hand-typed log was the record and an unmatched payment may not have been fuel.
+// Payments marked "not fuel" are kept apart (never counted) so they can be undone.
 export function splitPayments(payments, vehicle) {
   const from = vehicle?.fin_fuel_from ? String(vehicle.fin_fuel_from).slice(0, 10) : null
   const mine = (payments || []).filter(p => p.vehicle_id === vehicle?.id)
-  const waiting = [], older = []
+  const waiting = [], older = [], notFuel = []
   for (const p of mine) {
-    if (from && String(p.paid_on) >= from) waiting.push(p); else older.push(p)
+    if (p.not_fuel) notFuel.push(p)
+    else if (from && String(p.paid_on) >= from) waiting.push(p)
+    else older.push(p)
   }
-  return { waiting, older }
+  return { waiting, older, notFuel }
 }
 
 // Waiting payments as fill-shaped rows (no odometer) with litres estimated from the

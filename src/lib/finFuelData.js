@@ -14,3 +14,12 @@ export async function fetchFinFuel() {
     return { payments: [], prices: [] }
   }
 }
+
+// Mark a Fin payment as not fuel (stored in Stallion Pit only), or undo the mark.
+export async function setNotFuel(transactionId, notFuel) {
+  const q = supabase.from('fin_fuel_not_fuel')
+  const { error } = notFuel
+    ? await q.insert([{ transaction_id: transactionId }])
+    : await q.delete().eq('transaction_id', transactionId)
+  return error ? error.message : null
+}

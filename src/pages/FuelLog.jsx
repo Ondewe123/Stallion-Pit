@@ -13,7 +13,7 @@ import { economyFigures, economyZone, ECONOMY_SCALE } from '../lib/calc/economyB
 import { groupFillsByYear } from '../lib/calc/fillGroups'
 import { fuelUsedByVehicle, fuelPeriods } from '../lib/calc/fuelUsage'
 import { splitPayments, pendingFills, foldPending, sumPending } from '../lib/calc/finFuel'
-import { fetchFinFuel } from '../lib/finFuelData'
+import { fetchFinFuel, setNotFuel } from '../lib/finFuelData'
 import '../styles/fuel.css'
 import { cleanFuelLog } from '../lib/fuelForm'
 import { useChartTheme } from '../lib/chartTheme'
@@ -172,8 +172,12 @@ const kes = (n) => Math.round(Number(n) || 0).toLocaleString()
 
 // Fin fuel payments that no fill accounts for yet. Waiting rows are counted; older
 // unmatched payments are listed for checking only.
-function WaitingPayments({ rows, older }) {
-  if (!rows.length && !older.length) return null
+function NotFuelButton({ id, busy, onMark }) {
+  return <button className="row-btn" disabled={busy === id} onClick={() => onMark(id, true)} title="Filed under fuel in Fin by mistake: stop counting it here">Not fuel</button>
+}
+
+function WaitingPayments({ rows, older, notFuel, busy, onMark }) {
+  if (!rows.length && !older.length && !notFuel.length) return null
   const sum = sumPending(rows)
   return (
     <section className="fin-waiting" aria-label="Fuel payments waiting for a photo">
@@ -197,13 +201,14 @@ function WaitingPayments({ rows, older }) {
                       <span className="fill-meta">{r.station || 'Station not in Fin'}{r.price_per_litre_kes ? ` · at KES ${r.price_per_litre_kes.toFixed(2)}/L` : ''}</span>
                     </span>
                   </div>
+                  <div className="fill-detail"><span>{r.mpesa_ref || ''}</span><NotFuelButton id={r.transaction_id} busy={busy} onMark={onMark} /></div>
                 </div>
               )
             })}
           </div>
           <div className="table-wrapper fuel-desktop-only">
             <table className="data-table fin-waiting-table">
-              <thead><tr><th>Date</th><th>Total (KES)</th><th>Est. volume (L)</th><th>KES/L used</th><th>Station (Fin)</th><th>M-Pesa ref</th></tr></thead>
+              <thead><tr><th>Date</th><th>Total (KES)</th><th>Est. volume (L)</th><th>KES/L used</th><th>Station (Fin)</th><th>M-Pesa ref</th><th></th></tr></thead>
               <tbody>
                 {rows.map(r => (
                   <tr key={r.id}>
@@ -213,6 +218,7 @@ function WaitingPayments({ rows, older }) {
                     <td className="mono">{r.price_per_litre_kes ? r.price_per_litre_kes.toFixed(2) : 'no price'}</td>
                     <td style={{ fontSize: 12 }}>{r.station || '—'}</td>
                     <td className="mono" style={{ fontSize: 12 }}>{r.mpesa_ref || '—'}</td>
+                    <td><NotFuelButton id={r.transaction_id} busy={busy} onMark={onMark} /></td>
                   </tr>
                 ))}
               </tbody>
@@ -225,7 +231,17 @@ function WaitingPayments({ rows, older }) {
           <summary>{older.length} older Fin fuel {older.length === 1 ? 'payment' : 'payments'} not in the log · not counted</summary>
           <ul>
             {older.map(p => (
-              <li key={p.transaction_id}><span className="mono">{p.paid_on}</span> <span className="mono">KES {kes(p.amount_kes)}</span> <span>{p.payee || '—'}</span></li>
+              <li key={p.transaction_id}><span className="mono">{p.paid_on}</span> <span className="mono">KES {kes(p.amount_kes)}</span> <span>{p.payee || '—'}</span> <NotFuelButton id={p.transaction_id} busy={busy} onMark={onMark} /></li>
+            ))}
+          </ul>
+        </details>
+      )}
+      {notFuel.length > 0 && (
+        <details className="fin-older">
+          <summary>{notFuel.length} Fin {notFuel.length === 1 ? 'payment' : 'payments'} marked not fuel · not counted</summary>
+          <ul>
+            {notFuel.map(p => (
+              <li key={p.transaction_id}><span className="mono">{p.paid_on}</span> <span className="mono">KES {kes(p.amount_kes)}</span> <span>{p.payee || '—'}</span> <button className="row-btn" disabled={busy === p.transaction_id} onClick={() => onMark(p.transaction_id, false)}>Undo</button></li>
             ))}
           </ul>
         </details>
@@ -608,6 +624,14 @@ export default function FuelLog() {
     await fetchLogs()
   }
 
+  const [finBusy, setFinBusy] = useState(null)
+  const markNotFuel = async (transactionId, notFuel) => {
+    setListError(null); setFinBusy(transactionId)
+    const msg = await setNotFuel(transactionId, notFuel)
+    if (msg) setListError('Could not update the Fin payment: ' + msg)
+    setFin(await fetchFinFuel()); setFinBusy(null)
+  }
+
   const lastOdometer = logs[0]?.odometer_km || null
 
   // Per-row distance/economy is derived fresh from the sorted logs on every render, so it
@@ -620,7 +644,7 @@ export default function FuelLog() {
 
   // Fin fuel payments with no fill yet: counted in fuel used now, and in the
   // distance maths once a later odometer reading closes their interval.
-  const { waiting, older } = splitPayments(fin.payments, activeVehicle)
+  const { waiting, older, notFuel } = splitPayments(fin.payments, activeVehicle)
   const waitingRows = pendingFills(waiting, fin.prices)
   const { logs: econLogs } = foldPending(checked, waitingRows)
 
@@ -723,7 +747,7 @@ export default function FuelLog() {
         </div>
       )}
 
-      <WaitingPayments rows={waitingRows} older={older} />
+      <WaitingPayments rows={waitingRows} older={older} notFuel={notFuel} busy={finBusy} onMark={markNotFuel} />
 
       {/* Log table */}
       {loading ? (

@@ -30,6 +30,12 @@ describe('splitPayments', () => {
     expect(waiting.map(p => p.transaction_id)).toEqual(['a'])
     expect(older.map(p => p.transaction_id)).toEqual(['b'])
   })
+  it('keeps payments marked not fuel apart from both lists', () => {
+    const { waiting, older, notFuel } = splitPayments([...pays, { transaction_id: 'd', vehicle_id: 'm', paid_on: '2026-12-09', amount_kes: 9130, not_fuel: true }], car)
+    expect(waiting.map(p => p.transaction_id)).toEqual(['a'])
+    expect(older.map(p => p.transaction_id)).toEqual(['b'])
+    expect(notFuel.map(p => p.transaction_id)).toEqual(['d'])
+  })
   it('counts nothing when the car has no start day', () => {
     expect(splitPayments(pays, { id: 'm' }).waiting).toEqual([])
   })
