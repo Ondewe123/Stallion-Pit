@@ -1877,3 +1877,41 @@ a.row-btn { text-decoration: none; display: inline-flex; align-items: center; }
 .wr-pins caption { text-align: left; font-weight: 600; padding: 2px 0 4px; }
 .wr-pins th, .wr-pins td { border-bottom: 1px solid var(--border, #e2e2e2); padding: 3px 6px; text-align: left; vertical-align: top; }
 .wr-pins td:first-child { font-variant-numeric: tabular-nums; width: 3em; font-weight: 600; }
+
+/* Phone "More" sheet: three equal columns that never grow past the screen.
+   minmax(0,1fr) stops a long label (Maintenance Schedule) widening its column;
+   labels wrap to two lines instead. Scrolls if Android text size is large. */
+.more-sheet {
+  position: fixed; left: 0; right: 0; bottom: 64px; z-index: 61;
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px;
+  max-height: calc(100dvh - 64px - 56px); overflow-y: auto; overscroll-behavior: contain;
+  padding: 8px 8px calc(8px + env(safe-area-inset-bottom, 0px));
+  background: var(--surface); border-top: 1px solid var(--border);
+}
+.more-sheet .nav-item {
+  margin: 0; min-width: 0; min-height: 64px;
+  flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+  padding: 8px 4px; border: 0; border-radius: 8px;
+  white-space: normal; text-align: center; line-height: 1.2;
+  font: inherit; font-size: 13px; color: var(--text-muted);
+  background: none; cursor: pointer;
+}
+.more-sheet .nav-item-active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.more-sheet .nav-label { flex: none; max-width: 100%; overflow-wrap: anywhere; hyphens: auto; }
+
+/* Phone top bar: the bug and sign-out buttons must never be pushed off-screen.
+   With three cars the vehicle tabs shrink first, then scroll sideways. */
+@media (max-width: 768px) {
+  .mobile-topbar { gap: 8px; padding: 6px 8px 6px 12px; }
+  .mobile-topbar-right { gap: 2px; flex: 1 1 auto; justify-content: flex-end; }
+  .mobile-topbar .vehicle-selector { min-width: 0; overflow-x: auto; scrollbar-width: none; margin-right: 4px; }
+  .mobile-topbar .vehicle-selector::-webkit-scrollbar { display: none; }
+  .mobile-topbar .mobile-signout { flex-shrink: 0; min-width: 36px; padding: 2px; }
+}
+@media (max-width: 400px) {
+  /* Narrow phones: logo shortens to "PIT" so all three car tabs still fit. */
+  .mobile-topbar .logo-word { display: none; }
+  .mobile-topbar > .logo-text { font-size: 16px; }
+  .mobile-topbar .vehicle-tab { padding: 4px 7px; }
+  .mobile-topbar .vehicle-tab-name { font-size: 12px; }
+}

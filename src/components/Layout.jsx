@@ -126,7 +126,7 @@ export default function Layout() {
           aria-label={drawerOpen ? 'Close menu' : 'Open menu'} aria-expanded={drawerOpen} aria-controls="side-menu">
           <NavIcon name="more" size={22} />
         </button>
-        <span className="logo-text">STALLION <span className="logo-accent">PIT</span></span>
+        <span className="logo-text" aria-label="Stallion Pit"><span className="logo-word">STALLION </span><span className="logo-accent">PIT</span></span>
         <div className="mobile-topbar-right">
           <VehicleSelector />
           <FeedbackButton className="btn-signout mobile-signout" label={<NavIcon name="bug" size={20} />} />
@@ -143,22 +143,20 @@ export default function Layout() {
         <>
           <div onClick={() => setMoreOpen(false)}
             style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', zIndex: 60 }} />
-          <div style={{ position: 'fixed', left: 0, right: 0, bottom: 64, zIndex: 61, background: 'var(--surface)', borderTop: '1px solid var(--border)', padding: 14, display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
+          <nav className="more-sheet" aria-label="More pages">
             {MORE_ITEMS.map(item => (
               <NavLink key={item.path} to={item.path} onClick={() => setMoreOpen(false)}
-                className={({ isActive }) => `nav-item ${isActive ? 'nav-item-active' : ''}`}
-                style={{ flexDirection: 'column', alignItems: 'center', textAlign: 'center', padding: '14px 6px', gap: 4 }}>
+                className={({ isActive }) => `nav-item ${isActive ? 'nav-item-active' : ''}`}>
                 <span className="nav-icon"><NavIcon name={item.icon} size={24} /></span>
                 <span className="nav-label">{item.label}</span>
               </NavLink>
             ))}
             {/* Theme toggle lives here on phones so the top bar has room for the bug report button */}
-            <button type="button" className="nav-item" onClick={toggleTheme}
-              style={{ flexDirection: 'column', alignItems: 'center', textAlign: 'center', padding: '14px 6px', gap: 4, background: 'none', border: 'none', cursor: 'pointer' }}>
+            <button type="button" className="nav-item" onClick={toggleTheme}>
               <span className="nav-icon"><NavIcon name={theme === 'dark' ? 'sun' : 'moon'} size={24} /></span>
               <span className="nav-label">{theme === 'dark' ? 'Light mode' : 'Dark mode'}</span>
             </button>
-          </div>
+          </nav>
         </>
       )}
 
