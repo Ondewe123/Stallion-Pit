@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 
 function ProcedureLink({ source }) {
   const label = source.revision ? `${source.code} · v${source.revision}` : source.code
+  if (source.href) return <a href={source.href} target="_blank" rel="noreferrer">{label}</a>
   return source.id ? (
     <Link to="/procedures" state={{ viewStack: [`p:${source.id}`], refFrom: 'Maintenance Schedule' }}>{label}</Link>
   ) : <span>{label} (not linked in this library)</span>

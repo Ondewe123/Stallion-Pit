@@ -15,24 +15,28 @@ export function useProcedureSchedule(vehicle) {
       try {
         const { data, error } = await supabase.from('procedures').select('id,job_key,title,summary,status')
           .eq('vehicle_id', vehicle.id).in('job_key', procedureKeys(profile))
-        if (alive) setResult(error ? { error: true } : { rows: data || [] })
+        if (alive) setResult(error ? { vehicleId: vehicle.id, error: true } : { vehicleId: vehicle.id, rows: data || [] })
       } catch {
-        if (alive) setResult({ error: true })
+        if (alive) setResult({ vehicleId: vehicle.id, error: true })
       }
     }
     query()
     return () => { alive = false }
   }, [profile, vehicle?.id])
-  return { profile, result, cards: resolveTaskCards(profile, result?.rows ?? []) }
+  const current = result?.vehicleId === vehicle?.id ? result : null
+  return { profile, result: current, cards: resolveTaskCards(profile, current?.rows ?? []) }
 }
 
 export default function ProcedureSchedule({ reference, items, onTrack, onTrackSelected, loading, trackerUnavailable, saving }) {
   const { profile, result, cards } = reference
   const [picked, setPicked] = useState([])
+  const [fixedBasis, setFixedBasis] = useState(false)
 
   if (!profile) return null
   const rows = cards.map(card => card.rule)
-  const untracked = rows.filter(rule => !isTracked(rule, items))
+  const fixedUnverified = profile.fixedMode && profile.fixedMode !== 'fixed'
+  const canTrack = rule => !rule.referenceOnly && (!rule.fixed || !fixedUnverified || fixedBasis)
+  const untracked = rows.filter(rule => canTrack(rule) && !isTracked(rule, items))
   const selected = untracked.filter(rule => picked.includes(rule.item))
   const canSelect = !!onTrackSelected && !trackerUnavailable && !loading
   const confirmSelection = async () => {
@@ -49,9 +53,15 @@ export default function ProcedureSchedule({ reference, items, onTrack, onTrackSe
   )
   return (
     <details className="card maintenance-source-fold" aria-labelledby="procedure-schedule-title">
-      <summary id="procedure-schedule-title">Component jobs from Procedures{rows.length > 0 && ` · ${rows.length}`}</summary>
+      <summary id="procedure-schedule-title">{profile.documentRules ? 'Volkswagen maintenance programme' : 'Component jobs from Procedures'}{rows.length > 0 && ` · ${rows.length}`}</summary>
       <p className="page-sub" style={{ marginBottom: 12 }}>{profile.note}</p>
-      {!result ? <p>Checking the vehicle’s procedures…</p> : result.error ? (
+      {fixedUnverified && <label className="maintenance-fixed-basis">
+        <input type="checkbox" checked={fixedBasis} onChange={event => setFixedBasis(event.target.checked)} disabled={saving} />
+        <span><strong>Use fixed-service intervals</strong><small>{profile.fixedMode === 'longlife'
+          ? 'QG1 is listed. Tick only if this car is being serviced on fixed intervals, not active LongLife.'
+          : 'The service mode is not verified. Tick only after confirming fixed service (QG0/QG2 or QG1 set to fixed).'}</small></span>
+      </label>}
+      {!result && !profile.documentRules ? <p>Checking the vehicle’s procedures…</p> : result?.error && !profile.documentRules ? (
         <p>Could not load the source procedures. Your tracked reminders are unchanged.</p>
       ) : !rows.length ? (
         <p>No matching interval source was found. No reminder was added.</p>
@@ -60,16 +70,16 @@ export default function ProcedureSchedule({ reference, items, onTrack, onTrackSe
           {canSelect && untracked.length > 0 && <div className="maintenance-pick-toolbar">
             {controls()}<small>Tick the jobs to track. Set a due date or mileage after adding.</small>
           </div>}
-          <div className="table-wrapper">
-          <table className="data-table">
-            <thead><tr><th>Component job</th><th>Category</th><th>Interval</th><th>Source</th><th>Reminder</th></tr></thead>
+          <div className={profile.documentRules ? "table-wrapper vw-programme-list" : "table-wrapper"}>
+          <table className="data-table" role="table">
+            <thead><tr role="row"><th>Component job</th><th>Category</th><th>Interval</th><th>Source</th><th>Reminder</th></tr></thead>
             <tbody>
               {rows.map(rule => (
-                <tr key={rule.item}>
-                  <td className="primary">
+                <tr key={rule.item} role="row">
+                  <td role="cell" className="primary">
                     <div className="maintenance-pick-job">
                       {onTrackSelected && <span className="maintenance-pick-box">
-                        {!isTracked(rule, items) && <label>
+                        {canTrack(rule) && !isTracked(rule, items) && <label>
                           <input type="checkbox" aria-label={`Select ${rule.item} to track`}
                             checked={picked.includes(rule.item)} disabled={!canSelect || saving}
                             onChange={event => {
@@ -81,10 +91,11 @@ export default function ProcedureSchedule({ reference, items, onTrack, onTrackSe
                       <MaintenanceTaskCard label={rule.item} card={findTaskCard(cards, rule)} />
                     </div>
                   </td>
-                  <td>{rule.category}</td>
-                  <td>{[rule.km && `${rule.km.toLocaleString()} km`, rule.months && `${rule.months} months`].filter(Boolean).join(' or ')}</td>
-                  <td><Link to="/procedures" state={{ viewStack: [`p:${rule.source.id}`] }}>{rule.reference}</Link></td>
-                  <td>{loading ? 'Checking…' : trackerUnavailable ? 'Unavailable' : isTracked(rule, items) ? 'Tracked' : (
+                  <td role="cell">{rule.category}</td>
+                  <td role="cell">{rule.intervalLabel || ([rule.km && `${rule.km.toLocaleString()} km`, rule.months && `${rule.months} months`].filter(Boolean).join(' or '))}{rule.fixed && fixedUnverified && !fixedBasis && <><br /><small>Fixed service only</small></>}</td>
+                  <td role="cell">{rule.source.id ? <Link to="/procedures" state={{ viewStack: [`p:${rule.source.id}`] }}>{rule.reference}</Link> :
+                    <a href={rule.source.href} target="_blank" rel="noreferrer">{rule.reference}</a>}</td>
+                  <td role="cell">{loading ? 'Checking…' : trackerUnavailable ? 'Unavailable' : isTracked(rule, items) ? 'Tracked' : !canTrack(rule) ? (rule.referenceOnly ? 'Reference only' : 'Verify service mode') : (
                     <button type="button" className="row-btn" onClick={() => onTrack(rule)}>Track</button>
                   )}</td>
                 </tr>
@@ -98,15 +109,15 @@ export default function ProcedureSchedule({ reference, items, onTrack, onTrackSe
       )}
       {profile.sourceAudit && (
         <details className="maintenance-coverage-fold">
-          <summary>Mercedes programme and source coverage</summary>
+          <summary>{profile.brand || 'Mercedes'} programme and source coverage</summary>
           <ul>{profile.sourceAudit.map(entry => (
             <li key={entry.title}>{entry.href ? <a href={entry.href} target="_blank" rel="noreferrer">{entry.title}</a> : <strong>{entry.title}</strong>}
               <br />{entry.detail}</li>
           ))}</ul>
         </details>
       )}
-      {[['Mercedes tasks: verify equipment, conditions or cadence', profile.conditional],
-        ['Mercedes worksheet entries not adopted for this car', profile.excluded],
+      {[[`${profile.brand || 'Mercedes'} tasks: verify equipment, conditions or cadence`, profile.conditional],
+        [`${profile.brand || 'Mercedes'} worksheet entries not adopted for this car`, profile.excluded],
         ['Owner preventive maintenance (not a factory interval)', profile.owner]].map(([label, entries]) => entries?.length > 0 && (
         <details key={label} className="maintenance-coverage-fold">
           <summary>{label} · {entries.length}</summary>

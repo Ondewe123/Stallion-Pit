@@ -1,3 +1,5 @@
+import { poloEquipmentProfile } from './poloProgramme'
+
 // Individual operations transcribed from the in-app OEM worksheets. Use the
 // shorter inspection cadence for repeated items. Leave equipment-specific
 // additions out unless their applicability and interval are known.
@@ -118,17 +120,13 @@ function mercedesEquipmentProfile(vehicle) {
   }
   return mercVariants.get(key)
 }
-const polo = {
-  name: 'Volkswagen Polo 9N · BBY',
-  note: 'ElsaWin gives the brake-fluid interval. The other service intervals are referred to the Maintenance Booklet, which is not in the linked procedure.',
-  rules: [task(['elsa-33420387', 'ElsaWin 47.17', /changing brake fluid \(every 2 years\)/i], 'Brake fluid change', 'Brakes', null, 24)],
-}
+const poloBrake = task(['elsa-33420387', 'ElsaWin 47.17', /changing brake fluid \(every 2 years\)/i], 'Brake fluid change', 'Brakes', null, 24)
 const token = value => String(value || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
 
 export function scheduleProfile(vehicle) {
   const make = token(vehicle?.make), model = token(vehicle?.model), year = Number(vehicle?.year)
   if (make === 'mercedes benz' && model === 'c180' && year === 1996) return mercedesEquipmentProfile(vehicle)
-  if (make === 'volkswagen' && model === 'polo' && year === 2004 && token(vehicle?.engine_code) === 'bby') return polo
+  if (make === 'volkswagen' && model === 'polo' && year === 2004 && token(vehicle?.engine_code) === 'bby') return poloEquipmentProfile(vehicle, poloBrake)
   return null
 }
 
@@ -143,8 +141,8 @@ export function isTracked(rule, items) {
   const norm = token(rule.item)
   const names = new Set(items.filter(it => it.is_active !== false).map(it => token(it.item)))
   if (names.has(norm)) return true
-  if (norm === 'engine oil and filter replace') return names.has('engine oil filter') ||
-    names.has('engine oil and filter') || (names.has('engine oil') && names.has('oil filter'))
+  if (norm === 'engine oil and filter replace' && (names.has('engine oil filter') ||
+    names.has('engine oil and filter') || (names.has('engine oil') && names.has('oil filter')))) return true
   const aliases = {
     'brake fluid change': ['brake fluid', 'replace brake fluid', 'brake fluid replacement'],
     'spark plugs replace': ['spark plugs', 'spark plug replacement', 'replace spark plugs'],
@@ -152,7 +150,7 @@ export function isTracked(rule, items) {
     'fuel filter replace': ['fuel filter', 'fuel filter replacement', 'replace fuel filter'],
     'coolant replace': ['coolant change', 'coolant replacement', 'replace coolant'],
   }
-  return (aliases[norm] ?? []).some(v => names.has(v))
+  return [...(aliases[norm] ?? []), ...(rule.aliases || []).map(token)].some(v => names.has(v))
 }
 
 export function maintenanceCategory(item) {

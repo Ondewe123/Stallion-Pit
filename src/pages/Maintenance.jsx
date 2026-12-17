@@ -364,7 +364,7 @@ function VehicleMaintenance({ activeVehicle }) {
         </div>
       )}
 
-      <ProcedureSchedule reference={reference} items={items}
+      <ProcedureSchedule key={activeVehicle.id} reference={reference} items={items}
         loading={loading} saving={saving} trackerUnavailable={scheduleReadFailed} onTrackSelected={trackSelected} onTrack={rule => {
           setDraft({ vehicleId: activeVehicle.id, form: procedureDraft(rule) })
           setView('add')

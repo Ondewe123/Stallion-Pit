@@ -1,3 +1,5 @@
+import ScanSnagReview from '../components/ScanSnagReview'
+import { scanSnagRecurrences, recurrencePatch, verifyObservation } from '../lib/scanSnagReview'
 import {ScanReview} from '../components/Review'
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import { useVehicle } from '../contexts/VehicleContext'
@@ -185,25 +187,64 @@ export default function Dtc() {
   const [listError, setListError] = useState(null) // list-view actions (delete / mark done)
   const [filter, setFilter] = useState('Active')
   const [deleteConfirm, setDeleteConfirm] = useState(null)
+  const [scanReviewRead, setScanReviewRead] = useState(null)
+  const [scanReviewNotice, setScanReviewNotice] = useState(null)
 
   const fetchData = useCallback(async () => {
     if (!activeVehicle) return
     setLoading(true)
-    const [{ data: d }, { data: sn }, { data: wo }, { data: f }, { data: s }, { data: sc }, { data: lib }] = await Promise.all([
+    const [{ data: d, error: codeError }, { data: sn, error: snagError }, { data: wo }, { data: f }, { data: s }, { data: sc, error: scanError }, { data: lib }] = await Promise.all([
       supabase.from('dtc_codes').select('*').eq('vehicle_id', activeVehicle.id).order('logged_at', { ascending: false }).order('created_at'),
-      supabase.from('snags').select('id, title').eq('vehicle_id', activeVehicle.id).order('reported_at', { ascending: false }),
+      supabase.from('snags').select('id,title,vehicle_id,status,resolved_at,resolution_note').eq('vehicle_id', activeVehicle.id).order('reported_at', { ascending: false }),
       supabase.from('work_orders').select('id, title').eq('vehicle_id', activeVehicle.id).order('opened_at', { ascending: false }),
       supabase.from('fuel_logs').select('odometer_km').eq('vehicle_id', activeVehicle.id).order('odometer_km', { ascending: false }).limit(1),
       supabase.from('service_logs').select('odometer_km').eq('vehicle_id', activeVehicle.id).order('odometer_km', { ascending: false }).limit(1),
       supabase.from('dtc_scans').select('*').eq('vehicle_id', activeVehicle.id).order('scanned_at', { ascending: false }),
       supabase.from('dtc_library').select('id, code, alt_code, system, meaning, causes, fix, source, source_model'),
     ])
+    setScanReviewRead({ vehicleId: activeVehicle.id, failed: Boolean(codeError || snagError || scanError) })
     setCodes(d || []); setSnags(sn || []); setWorkOrders(wo || []); setScans(sc || []); setLibrary(lib || [])
     setCurrentOdo(Math.max(Number(f?.[0]?.odometer_km || 0), Number(s?.[0]?.odometer_km || 0)))
     setLoading(false)
   }, [activeVehicle])
 
   useEffect(() => { fetchData() }, [fetchData])
+
+  const scanReviewCurrent = !!activeVehicle && scanReviewRead?.vehicleId === activeVehicle.id
+  const recurring = useMemo(() =>
+    scanReviewCurrent && !scanReviewRead.failed ? scanSnagRecurrences(activeVehicle.id, snags, scans, codes) : [],
+  [scanReviewCurrent, scanReviewRead, activeVehicle, snags, scans, codes])
+
+  const reopenSnag = async row => {
+    const vehicleId = activeVehicle?.id
+    if (!vehicleId || row.snag.vehicle_id !== vehicleId || !recurring.includes(row)) return false
+    setListError(null)
+    setScanReviewNotice(null)
+    const [observation, scan] = await Promise.all([
+      supabase.from('dtc_codes').select('id,vehicle_id,scan_id,snag_id,code,module,cleared,returned')
+        .eq('vehicle_id', vehicleId).eq('id', row.observation.id).maybeSingle(),
+      supabase.from('dtc_scans').select('id,vehicle_id,scanned_at')
+        .eq('vehicle_id', vehicleId).eq('id', row.scan.id).maybeSingle(),
+    ])
+    if (observation.error || scan.error || !verifyObservation(row, observation.data, scan.data)) {
+      setListError('The scan evidence changed or could not be checked. No snag was reopened.')
+      return false
+    }
+    // Compare-and-set to avoid replacing a more recent snag decision or resolution note.
+    let request = supabase.from('snags').update(recurrencePatch(row))
+      .eq('id', row.snag.id).eq('vehicle_id', vehicleId).eq('status', 'Resolved').eq('resolved_at', row.snag.resolved_at)
+    request = row.snag.resolution_note == null
+      ? request.is('resolution_note', null)
+      : request.eq('resolution_note', row.snag.resolution_note)
+    const { data, error: reopenError } = await request.select('id').maybeSingle()
+    if (reopenError || !data) {
+      setListError('Could not reopen the snag. Refresh the records and review again.')
+      return false
+    }
+    setScanReviewNotice({ vehicleId, title: row.snag.title })
+    await fetchData()
+    return true
+  }
 
   const libIndex = useMemo(() => indexLibrary(library), [library])
   const meaning = useCallback((c) => lookupCode(libIndex, c.code, c.module), [libIndex])
@@ -329,6 +370,8 @@ export default function Dtc() {
       </div>
 
       <ScanReview scans={scans} codes={codes}/>
+      {scanReviewNotice?.vehicleId===activeVehicle.id && <p role="status">Reopened: {scanReviewNotice.title}</p>}
+      {!loading && scanReviewCurrent && <ScanSnagReview key={activeVehicle.id} rows={recurring} onReopen={reopenSnag} failed={scanReviewRead.failed} />}
       {filter === 'Scans' ? (
         loading ? <div className="placeholder-card"><p>Loading...</p></div>
           : scans.length === 0 ? <div className="placeholder-card"><span>🩺</span><p>No scans yet. Add one to keep the report with its codes.</p></div>

@@ -30,7 +30,7 @@ const uid='11111111-1111-4111-8111-111111111111'
 const user={id:uid,email:'sample@example.invalid',role:'authenticated',app_metadata:{},user_metadata:{}}
 const session={access_token:'synthetic',refresh_token:'synthetic',expires_at:Math.floor(Date.now()/1000)+3600,user}
 const car={id:'00000000-0000-4000-8000-000000000001',user_id:uid,name:'Mercedes · Sample',make:'Mercedes-Benz',model:'C180',year:1996,engine_code:'M111.920',option_codes:['580'],is_active:true}
-const polo={id:'00000000-0000-4000-8000-000000000002',user_id:uid,name:'Polo · Sample',make:'Volkswagen',model:'Polo',year:2004,is_active:true}
+const polo={id:'00000000-0000-4000-8000-000000000002',user_id:uid,name:'Polo · Sample',make:'Volkswagen',model:'Polo',year:2004,engine_code:'BBY',is_active:true}
 const fixtureProc=(id,vehicle,title,tools,text)=>({id, vehicle_id:vehicle.id, title,tools,status:'draft',sources:[],system:'Sample',procedure_parts:[],procedure_steps:text.map((t,i)=>({id:id+'-s'+i,step_no:i+1,text:t,phase:'Test'})),procedure_runs:[]})
 const fixtureRun=(id,proc,status='planned',done=false)=>({
  id,vehicle_id:proc.vehicle_id,procedure_id:proc.id,procedures:proc,status,
@@ -95,11 +95,11 @@ try {
       const single=(req.headers().accept||'').includes('application/vnd.pgrst.object+json')
       return route.fulfill({headers:{'access-control-allow-origin':'*','content-range':`0-${Math.max(0,rows.length-1)}/${rows.length}`},json:single?(rows[0]||null):rows})
     })
-    await context.addInitScript(({session,vehicle,theme})=>{
+    await context.addInitScript(({session,vehicle,poloId,theme})=>{
       localStorage.setItem('sp-theme',theme)
       localStorage.setItem('sb-stallion-fixture-auth-token',JSON.stringify(session))
-      localStorage.setItem('stallion_active_vehicle',vehicle)
-    },{session,vehicle:car.id,theme})
+      localStorage.setItem('stallion_active_vehicle',new URLSearchParams(location.search).has('fixture-polo') ? poloId : vehicle)
+    },{session,vehicle:car.id,poloId:polo.id,theme})
     const page=await context.newPage()
     let reference
     for(const route of routes) {
@@ -185,6 +185,30 @@ try {
       await page.screenshot({path:path.join(output,`${viewport.width}-setup-procedure.png`),animations:'disabled'})
       assert.equal(writes.length,0,'Suggestions and navigation must be read-only')
       console.log(`Shared setup: ${viewport.width}×${viewport.height}, scanner, both cars, access, exact steps, Back, no writes`)
+      await page.goto(base+'/maintenance?fixture-polo=1',{waitUntil:'domcontentloaded'})
+      const programme=page.locator('details.maintenance-source-fold')
+      await programme.locator('summary').first().click()
+      const fixed=programme.getByRole('checkbox',{name:/Use fixed-service intervals/})
+      const oil=programme.getByRole('checkbox',{name:'Select Engine oil and filter — replace to track'})
+      const plug=programme.getByRole('checkbox',{name:'Select Spark plugs — replace to track'})
+      await fixed.waitFor()
+      assert.equal(await oil.count(),0)
+      await plug.waitFor()
+      await press(fixed)
+      await oil.waitFor()
+      const timing=programme.locator('tr').filter({has:page.locator('summary',{hasText:'Timing belts — inspect'})})
+      assert.match(await timing.innerText(),/First at 90,000 km; every 30,000 km thereafter/)
+      assert.match(await timing.innerText(),/Reference only/)
+      assert.equal(await timing.getByRole('checkbox').count(),0)
+      const wipers=programme.locator('summary',{hasText:'Wipers and washers — check'})
+      await press(wipers)
+      await programme.getByText(/spray aim/).waitFor()
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth),0)
+      if (viewport.width<600) assert.equal(await programme.locator('.table-wrapper').evaluate(el=>el.scrollWidth-el.clientWidth),0,'Polo dates and tracking must fit phone width')
+      assert.equal(writes.length,0,'Viewing or selecting the basis must not write')
+      await page.screenshot({path:path.join(output,`${viewport.width}-polo-programme.png`),animations:'disabled'})
+      console.log(`Polo maintenance: ${viewport.width}×${viewport.height}, VW sources, fixed-service guard, reference-only timing belt, no writes`)
+
     }
     await context.close()
   }
