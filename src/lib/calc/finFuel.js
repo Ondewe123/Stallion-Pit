@@ -85,3 +85,20 @@ export function sumPending(rows) {
   for (const r of rows || []) { kes += num(r.total_cost_kes); litres += num(r.volume_litres) }
   return { count: (rows || []).length, kes, litres }
 }
+
+// Dashboard reminder for one car: Fin payments still missing an odometer photo, and
+// photos not yet logged (waiting for their payment, or needing a check). null when
+// there is nothing to do.
+export function photoReminder(waiting, photos) {
+  const missing = waiting || []
+  const open = (photos || []).filter(p => !p.fuel_log_id)
+  const check = open.filter(p => p.status === 'check').length
+  const waitingPay = open.filter(p => p.status === 'waiting_payment').length
+  if (!missing.length && !check && !waitingPay) return null
+  const oldest = missing.map(p => String(p.paid_on)).sort()[0] || null
+  const parts = []
+  if (missing.length) parts.push(`${missing.length} Fin payment${missing.length === 1 ? '' : 's'} missing a photo${oldest ? ` (oldest ${oldest})` : ''}`)
+  if (check) parts.push(`${check} photo${check === 1 ? '' : 's'} to check`)
+  if (waitingPay) parts.push(`${waitingPay} photo${waitingPay === 1 ? '' : 's'} waiting for a payment`)
+  return { missing: missing.length, oldest, check, waitingPay, text: parts.join(' · ') }
+}
