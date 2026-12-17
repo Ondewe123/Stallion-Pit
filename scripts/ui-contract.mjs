@@ -29,7 +29,7 @@ const db='https://stallion-fixture.invalid'
 const uid='11111111-1111-4111-8111-111111111111'
 const user={id:uid,email:'sample@example.invalid',role:'authenticated',app_metadata:{},user_metadata:{}}
 const session={access_token:'synthetic',refresh_token:'synthetic',expires_at:Math.floor(Date.now()/1000)+3600,user}
-const car={id:'00000000-0000-4000-8000-000000000001',user_id:uid,name:'Mercedes · Sample',make:'Mercedes-Benz',model:'C180',year:1996,engine_code:'M111.920',option_codes:['580'],is_active:true}
+const car={id:'00000000-0000-4000-8000-000000000001',user_id:uid,name:'Mercedes · Sample',make:'Mercedes-Benz',model:'C180',year:1996,engine_code:'M111.920',option_codes:['580'],is_active:true,fin_fuel_from:'2026-12-03'}
 const polo={id:'00000000-0000-4000-8000-000000000002',user_id:uid,name:'Polo · Sample',make:'Volkswagen',model:'Polo',year:2004,engine_code:'BBY',is_active:true}
 const fixtureProc=(id,vehicle,title,tools,text)=>({id, vehicle_id:vehicle.id, title,tools,status:'draft',sources:[],system:'Sample',procedure_parts:[],procedure_steps:text.map((t,i)=>({id:id+'-s'+i,step_no:i+1,text:t,phase:'Test'})),procedure_runs:[]})
 const fixtureRun=(id,proc,status='planned',done=false)=>({
@@ -45,6 +45,8 @@ const finished=fixtureProc('finished-proc',car,'Sample finished scan',['OBD scan
 const canned={
  vehicles:[car,polo],
  maintenance_schedules:[{id:'sched-1',vehicle_id:car.id,item:'Spark Plugs',priority:3,is_active:true,parts_needed:'Original long notes kept in the details. '.repeat(14),torque_spec:'Representative value',distance_interval_km:30000,time_interval_months:24,last_done_date:'2026-10-10',next_due_odometer:303145}],
+ fuel_prices:[{effective_from:'2026-11-15',price_per_litre_kes:226.96,region:'Nairobi',grade:'super'},{effective_from:'2026-12-15',price_per_litre_kes:223.96,region:'Nairobi',grade:'super'}],
+ fin_fuel_payments:[{transaction_id:'fin-tx-2',vehicle_id:car.id,occurred_at:'2026-12-10T12:53:00Z',paid_on:'2026-12-10',amount_kes:2000,payee:'Sample Station B',mpesa_ref:'SAMPLE0002'},{transaction_id:'fin-tx-1',vehicle_id:car.id,occurred_at:'2026-12-08T13:12:00Z',paid_on:'2026-12-08',amount_kes:2000,payee:'Sample Station A',mpesa_ref:'SAMPLE0001'},{transaction_id:'fin-tx-0',vehicle_id:car.id,occurred_at:'2026-07-03T13:03:00Z',paid_on:'2026-07-03',amount_kes:7532,payee:'Sample Station C',mpesa_ref:'SAMPLE0000'}],
  fuel_logs:[{id:'fuel-1',vehicle_id:car.id,odometer_km:294152,logged_at:'2026-12-02',fuel_grade:'Petrol',volume_litres:30,total_cost_kes:6000,price_per_litre_kes:200,is_partial:false}],
  service_logs:[{id:'service-1',vehicle_id:car.id,service_type:'Oil and filter',performed_at:'2026-09-13',odometer_km:288410,total_cost_kes:3100}],
  work_orders:[{id:'work-1',vehicle_id:car.id,title:'Sample front brake inspection',opened_at:'2026-12-11',status:'Open',work_order_parts:[],work_order_schedule_items:[]}],
@@ -84,7 +86,8 @@ try {
       const req=route.request(), url=new URL(req.url())
       if(url.origin===base||url.hostname==='fonts.googleapis.com'||url.hostname==='fonts.gstatic.com') return route.continue()
       if(url.origin!==db) return route.abort()
-      if(req.method()!=='GET'&&req.method()!=='HEAD') return route.fulfill({status:409,json:{message:'Read-only design fixture'}})
+      const isRpc=req.method()==='POST'&&url.pathname.startsWith('/rest/v1/rpc/')
+      if(!isRpc&&req.method()!=='GET'&&req.method()!=='HEAD') return route.fulfill({status:409,json:{message:'Read-only design fixture'}})
       if(url.pathname==='/auth/v1/user') return route.fulfill({json:user})
       const table=url.pathname.split('/').at(-1)
       const rows=(canned[table]||[]).filter(row=>[...url.searchParams].every(([key, cond])=>{
