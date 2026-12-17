@@ -1,3 +1,6 @@
+import SharedSetup from '../components/SharedSetup'
+import { planSetup } from '../lib/procedures/sharedSetup'
+import { useVehicle } from '../contexts/VehicleContext'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useParams } from 'react-router-dom'
 import { canGoBack, useBack } from '../lib/useSubView'
@@ -87,6 +90,11 @@ function StepCard({ row, failedError, isCurrent, onSave, finished, busy, refs, w
 
 export default function ProcedureRun() {
   const { runId } = useParams()
+  return <ProcedureRunForId key={runId} runId={runId} />
+}
+
+function ProcedureRunForId({ runId }) {
+  const { vehicles } = useVehicle()
   const location = useLocation()
   const goBack = useBack('/snags')
   const storage = useMemo(() => safeStorage(typeof window !== 'undefined' ? window : undefined), [])
@@ -259,8 +267,11 @@ export default function ProcedureRun() {
       <button className="btn-back ref-back" onClick={goBack}>{refFrom && canGoBack() ? `← Back to ${refFrom}` : '← Back'}</button>
       <div className="page-header">
         <h2>{run.procedures?.title || 'Procedure'}</h2>
-        {run.snags?.title && <p className="page-sub">Snag: {run.snags.title}</p>}
+        {!run.snags?.title && <p className="page-sub">{vehicles.find(v=>v.id === run.vehicle_id)?.name || 'Vehicle'}</p>}
+        {run.snags?.title && <p className="page-sub">{vehicles.find(v=>v.id === run.vehicle_id)?.name || 'Vehicle'} · Snag: {run.snags.title}</p>}
       </div>
+
+      {!finished && !offlineCopy && <SharedSetup active={{id:run.id,vehicle:run.vehicle_id,...planSetup(run.procedures?.tools,rows)}} title={title} />}
 
       {!storage.available && <div className="proc-warning">Offline saving is unavailable on this browser (private mode?) — each tick needs signal.</div>}
       {offlineCopy && <div className="proc-warning">No signal — showing the copy saved on this phone. Ticks are kept and sent when signal returns.</div>}
