@@ -1,6 +1,6 @@
 // Pan/zoom canvas shared by the wiring views (VW current-flow strips and page pictures).
 import { memo, useEffect, useRef } from 'react'
-import { clampView, toDiagram, zoomAt } from '../lib/wiring/model'
+import { clampView, insulation, toDiagram, zoomAt } from '../lib/wiring/model'
 
 const FINGER = 14 // px: how close a tap must be to a wire or label
 
@@ -9,8 +9,27 @@ const Markup = memo(function Markup({ html }) {
   return <g dangerouslySetInnerHTML={{ __html: html }} />
 })
 
+/**
+ * Wire pieces painted in their insulation colour: a dark edge (so white and yellow show on the
+ * paper), the main colour, and a stripe running along the wire for two-colour codes.
+ */
+export const WirePaint = memo(function WirePaint({ pieces, prefix = 'p' }) {
+  const edge = [], body = []
+  pieces.forEach(({ r, code }, i) => {
+    const [x, y, w, h] = r, pad = 0.9
+    const X = x - pad, Y = y - pad, W = Math.max(w, 0) + 2 * pad, H = Math.max(h, 0) + 2 * pad
+    const [main, stripe] = insulation(code)
+    edge.push(<rect key={i} x={X - 0.45} y={Y - 0.45} width={W + 0.9} height={H + 0.9} />)
+    body.push(<rect key={`${i}m`} x={X} y={Y} width={W} height={H} fill={main} />)
+    if (stripe) body.push(H >= W
+      ? <rect key={`${i}s`} x={X + W * 0.36} y={Y} width={W * 0.28} height={H} fill={stripe} />
+      : <rect key={`${i}s`} x={X} y={Y + H * 0.36} width={W} height={H * 0.28} fill={stripe} />)
+  })
+  return <g className="wr-paint" data-layer={prefix}><g className="wr-paint-edge">{edge}</g><g>{body}</g></g>
+})
 
-export function Viewer({ d, view, setView, size, overlay, onTap, label }) {
+
+export function Viewer({ d, view, setView, size, paint, overlay, top, onTap, label }) {
   const ref = useRef(null)
   const pointers = useRef(new Map())
   const gesture = useRef(null)
@@ -88,7 +107,9 @@ export function Viewer({ d, view, setView, size, overlay, onTap, label }) {
       <g transform={`translate(${view.tx} ${view.ty}) scale(${view.s})`}>
         <rect x="0" y="0" width={d.w} height={d.h} fill="#fff" />
         <Markup html={d.markup} />
+        {paint}
         {overlay}
+        {top && <g className="wr-toptext"><Markup html={top} /></g>}
       </g>
     </svg>
   )

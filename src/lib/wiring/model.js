@@ -6,7 +6,7 @@
 
 export const COLOURS = {
   ws: 'white', sw: 'black', ro: 'red', rt: 'red', br: 'brown', gn: 'green', bl: 'blue',
-  gr: 'grey', li: 'purple', vi: 'purple', ge: 'yellow', or: 'orange', rs: 'pink',
+  gr: 'grey', li: 'purple', vi: 'purple', ge: 'yellow', or: 'orange', rs: 'pink', nf: 'natural (uncoloured)',
 }
 
 const COLOUR_RE = /^([a-z]{2})(?:\/([a-z]{2}))?$/
@@ -365,4 +365,152 @@ export function locationsFor(code, locs) {
     })
   }
   return out
+}
+
+// ------------------------------------------------------------ real wire colours
+/** Screen colours for the VW insulation codes. */
+export const INSULATION = {
+  sw: '#151515', ws: '#ffffff', ro: '#e0201b', rt: '#e0201b', br: '#7a4a1e', gn: '#1f9a3a', bl: '#1f5fd6',
+  gr: '#8c8c8c', li: '#8a3fd1', vi: '#8a3fd1', ge: '#f5d000', or: '#ff8a00', rs: '#ff8fc2', nf: '#e9e2cc',
+}
+
+/** 'br/bl' -> ['#7a4a1e', '#1f5fd6'] (main colour, stripe); 'sw' -> ['#151515', null]. */
+export function insulation(code) {
+  const [a, b] = String(code || '').split('/')
+  return [INSULATION[a] || '#999999', b ? INSULATION[b] || '#999999' : null]
+}
+
+const rectDist = (px, py, r) => Math.hypot(Math.max(r[0] - px, 0, px - (r[0] + r[2])), Math.max(r[1] - py, 0, py - (r[1] + r[3])))
+const touching = (a, b, e = 0.6) => !(a[0] > b[0] + b[2] + e || b[0] > a[0] + a[2] + e || a[1] > b[1] + b[3] + e || b[1] > a[1] + a[3] + e)
+
+/** True when the diagram prints wire colour codes we can paint (VW strips and Mercedes WIS sheets). */
+export function hasRealColours(d) {
+  return !!(d?.tokens?.some(t => t.k === 'colour' && decodeColour(t.t)) && d.nets?.length)
+}
+
+/** Mercedes WIS sheets print their labels sideways, set into a gap in the wire they name. */
+const isWis = d => d.tokens.some(t => t.r)
+
+const piecesCache = new WeakMap()
+
+/**
+ * Each drawn wire piece with the insulation colour printed beside it in the manual:
+ * [{ net, k (rect index in the net), r:[x,y,w,h], code }]. Upright wires are cut where they pass an in-line connector
+ * (its pin label sits just right of the wire), because the colour often changes there.
+ * Each colour label paints the nearest piece; the colour then runs along touching pieces of
+ * the same wire, but never across such a cut. Pieces no label reaches are left out (the
+ * manual's own black line shows).
+ */
+export function wirePieces(d) {
+  if (!hasRealColours(d)) return []
+  const hit = piecesCache.get(d)
+  if (hit) return hit
+  if (isWis(d)) return cachePieces(d, wisPieces(d))
+  const pins = d.tokens.filter(t => t.k === 'pin')
+  const segs = []
+  let parent = 0
+  d.nets.forEach((n, net) => n.r.forEach((r, k) => {
+    parent++
+    const [x, y, w, h, thick] = r
+    const cuts = []
+    if (thick && h > w) {
+      for (const t of pins) {
+        const cy = t.y - 3.5, gap = t.x - (x + w)
+        if (gap >= -1 && gap <= 16 && cy > y + 4 && cy < y + h - 4) cuts.push(Math.round(cy * 10) / 10)
+      }
+    }
+    const ys = [y, ...[...new Set(cuts)].sort((a, b) => a - b), y + h]
+    for (let i = 0; i + 1 < ys.length; i++) segs.push({ net, k, r: [x, ys[i], w, ys[i + 1] - ys[i]], thick: !!thick, parent, code: null })
+  }))
+  const byNet = new Map()
+  segs.forEach(s => { if (!byNet.has(s.net)) byNet.set(s.net, []); byNet.get(s.net).push(s) })
+  for (const t of d.tokens) {
+    if (t.k !== 'colour' || !decodeColour(t.t)) continue
+    const cx = t.x + t.t.length * 1.6, cy = t.y - 2
+    let best = null, bd = 9
+    for (const s of segs) {
+      const dd = rectDist(cx, cy, s.r) + (s.thick ? 0 : 3)
+      if (dd < bd) { bd = dd; best = s }
+    }
+    if (best) best.code = t.t
+  }
+  // run each colour along its wire, nearest label first, stopping at connector cuts
+  const queue = segs.filter(s => s.code)
+  for (let qi = 0; qi < queue.length; qi++) {
+    const a = queue[qi]
+    for (const b of byNet.get(a.net)) {
+      if (!b.code && b.parent !== a.parent && touching(a.r, b.r)) { b.code = a.code; queue.push(b) }
+    }
+  }
+  // short stubs cut off by a pin label at a module (no label of their own) keep the colour they were cut from
+  for (let pass = 0; pass < 3; pass++) for (const b of segs) {
+    if (b.code) continue
+    const a = byNet.get(b.net).find(s => s.code && s.parent === b.parent && touching(s.r, b.r))
+    if (a) b.code = a.code
+  }
+  return cachePieces(d, segs.filter(s => s.thick && s.code).map(({ net, k, r, code }) => ({ net, k, r, code })))
+}
+
+function cachePieces(d, out) {
+  piecesCache.set(d, out)
+  return out
+}
+
+/** Spread each seeded colour along touching lines of the same wire, nearest label first. */
+function spread(segs) {
+  const byNet = new Map()
+  segs.forEach(s => { if (!byNet.has(s.net)) byNet.set(s.net, []); byNet.get(s.net).push(s) })
+  const queue = segs.filter(s => s.code)
+  for (let qi = 0; qi < queue.length; qi++) {
+    const a = queue[qi]
+    for (const b of byNet.get(a.net)) if (!b.code && touching(a.r, b.r)) { b.code = a.code; queue.push(b) }
+  }
+}
+
+/**
+ * Mercedes WIS: wires are drawn as plain lines and each colour code sits sideways in a gap of
+ * its wire, so the label paints the upright lines on both sides of that gap. Connector and
+ * splice boxes (drawn as small squares) are not painted.
+ */
+function wisPieces(d) {
+  const segs = []
+  d.nets.forEach((n, net) => n.r.forEach((r, k) => {
+    if (r[2] > 0.3 && r[3] > 0.3) return
+    segs.push({ net, k, r: r.slice(0, 4), code: null })
+  }))
+  for (const t of d.tokens) {
+    if (t.k !== 'colour' || !decodeColour(t.t)) continue
+    const cx = t.x + 1.5 * Math.min(t.t.length, 6), cy = t.y - 2
+    const upright = segs.filter(s => s.r[2] <= 0.3 && Math.abs(s.r[0] - cx) < 2.5)
+    const gap = s => Math.max(s.r[1] - cy, 0, cy - (s.r[1] + s.r[3]))
+    let best = null
+    for (const s of upright) if (gap(s) < 28 && (!best || gap(s) < gap(best))) best = s
+    if (!best) {
+      for (const s of segs) if (rectDist(cx, cy, s.r) < 5 && (!best || rectDist(cx, cy, s.r) < rectDist(cx, cy, best.r))) best = s
+      if (best) best.code = t.t
+      continue
+    }
+    // both ends of the gap: the nearest line above and below the label (often two separate
+    // drawn wires, since the label breaks the line)
+    for (const side of [-1, 1]) {
+      let pick = null
+      for (const s of upright) {
+        if (gap(s) >= 28) continue
+        const above = s.r[1] + s.r[3] <= cy + 0.5
+        if ((side < 0) !== above) continue
+        if (!pick || gap(s) < gap(pick)) pick = s
+      }
+      if (pick) pick.code = t.t
+    }
+  }
+  spread(segs)
+  return segs.filter(s => s.code).map(({ net, k, r, code }) => ({ net, k, r, code }))
+}
+
+/** The diagram's labels alone (no lines or symbols), to draw again above the painted wires. */
+export function textOnlyMarkup(markup) {
+  return String(markup || '')
+    .replace(/<defs\b[\s\S]*?<\/defs>/g, '')
+    .replace(/<(path|use|rect|circle|ellipse|line|polyline|polygon|image)\b[^>]*\/>/g, '')
+    .replace(/<(path|use|rect|circle|ellipse|line|polyline|polygon|image)\b[^>]*>[\s\S]*?<\/\1>/g, '')
 }
