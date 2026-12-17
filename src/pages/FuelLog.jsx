@@ -14,6 +14,8 @@ import { groupFillsByYear } from '../lib/calc/fillGroups'
 import { fuelUsedByVehicle, fuelPeriods } from '../lib/calc/fuelUsage'
 import { splitPayments, pendingFills, foldPending, sumPending } from '../lib/calc/finFuel'
 import { fetchFinFuel, setNotFuel } from '../lib/finFuelData'
+import { listFuelPhotos, matchFuelPhotos } from '../lib/fuelPhotos'
+import { PhotoButtons, PhotoList } from '../components/FuelPhotos'
 import '../styles/fuel.css'
 import { cleanFuelLog } from '../lib/fuelForm'
 import { useChartTheme } from '../lib/chartTheme'
@@ -568,6 +570,7 @@ export default function FuelLog() {
   const { activeVehicle } = useVehicle()
   const [logs, setLogs] = useState([])
   const [fin, setFin] = useState({ payments: [], prices: [] })
+  const [photos, setPhotos] = useState([])
   const [loading, setLoading] = useState(true)
   const location = useLocation()
   const [subView, setView] = useSubView('list')   // list | add | edit
@@ -587,13 +590,16 @@ export default function FuelLog() {
   const fetchLogs = useCallback(async () => {
     if (!activeVehicle) return
     setLoading(true)
-    const { data } = await supabase
-      .from('fuel_logs')
-      .select('*')
-      .eq('vehicle_id', activeVehicle.id)
-      .order('odometer_km', { ascending: false })
-    setLogs(data || [])
-    setFin(await fetchFinFuel())
+    // Retry matching first: a Fin payment may have arrived since the photo was added.
+    await matchFuelPhotos()
+    const [fresh, finData, pics] = await Promise.all([
+      supabase.from('fuel_logs').select('*').eq('vehicle_id', activeVehicle.id).order('odometer_km', { ascending: false }),
+      fetchFinFuel(),
+      listFuelPhotos(activeVehicle.id),
+    ])
+    setLogs(fresh.data || [])
+    setFin(finData)
+    setPhotos(pics)
     setLoading(false)
   }, [activeVehicle])
 
@@ -662,6 +668,8 @@ export default function FuelLog() {
         <p className="page-sub">{activeVehicle.name} · {activeVehicle.year} {activeVehicle.make} {activeVehicle.model}</p>
       </div>
       {error && <div className="form-error">{error}</div>}
+      <PhotoButtons vehicle={activeVehicle} onDone={async () => { await fetchLogs(); setView('list') }} />
+      <p className="fin-waiting-note">Snap the odometer at the pump and the fill is logged from your Fin payment. Or type it in below.</p>
       <FuelForm onSave={handleAdd} onCancel={() => setView('list')} saving={saving} lastOdometer={lastOdometer} />
     </div>
   )
@@ -696,6 +704,7 @@ export default function FuelLog() {
         </button>
       </div>
       {listError && <div className="form-error">{listError}</div>}
+      <PhotoButtons vehicle={activeVehicle} onDone={fetchLogs} />
 
       {logs.length >= 2 && <><FuelNotice rows={logs}/><FuelSummary uncertain={flags.some(f=>logs.slice(0,10).includes(f.row))} logs={econLogs} usedRows={[...checked, ...waitingRows]} vehicle={activeVehicle} /></>}
       {logs.length >= 2 && logs.slice(0, 10).every(l => l.is_partial) && (
@@ -747,6 +756,7 @@ export default function FuelLog() {
         </div>
       )}
 
+      <PhotoList photos={photos} waitingRows={waitingRows} onChanged={fetchLogs} />
       <WaitingPayments rows={waitingRows} older={older} notFuel={notFuel} busy={finBusy} onMark={markNotFuel} />
 
       {/* Log table */}
