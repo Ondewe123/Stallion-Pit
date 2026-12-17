@@ -53,7 +53,7 @@ function Thumb({ path }) {
 
 const STATUS = {
   new: ['Reading…', 'badge'],
-  waiting_payment: ['Reading saved · waiting for Fin payment', 'badge badge-amber'],
+  waiting_payment: ['Waiting for Fin payment', 'badge badge-amber'],
   check: ['Check this', 'badge badge-red'],
 }
 
@@ -63,6 +63,7 @@ export function PhotoList({ photos, waitingRows, onChanged }) {
   const [edit, setEdit] = useState({})
   const [busy, setBusy] = useState(null)
   const [error, setError] = useState(null)
+  const [confirmDel, setConfirmDel] = useState(null)
   if (!photos.length) return null
   const act = async (id, fn) => {
     setBusy(id); setError(null)
@@ -92,7 +93,7 @@ export function PhotoList({ photos, waitingRows, onChanged }) {
               {(p.status_note || p.read_note) && <div className="photo-note">{p.status_note || p.read_note}</div>}
               {p.status === 'check' && (
                 <div className="photo-actions">
-                  <input type="number" inputMode="numeric" placeholder="Odometer km" value={val}
+                  <input type="number" inputMode="numeric" placeholder="km" value={val}
                     onChange={e => setEdit(s => ({ ...s, [p.id]: e.target.value }))} />
                   <button className="row-btn" disabled={busy === p.id || !val}
                     onClick={() => act(p.id, () => fixFuelPhoto(p.id, { odometer_km: Number(val) }))}>Save reading</button>
@@ -105,8 +106,9 @@ export function PhotoList({ photos, waitingRows, onChanged }) {
                 </div>
               )}
             </div>
-            <button className="row-btn row-btn-danger photo-del" disabled={busy === p.id}
-              onClick={() => act(p.id, () => deleteFuelPhoto(p))}>Delete</button>
+            {confirmDel === p.id
+              ? <span className="photo-del"><button className="row-btn row-btn-danger" disabled={busy === p.id} onClick={() => { setConfirmDel(null); act(p.id, () => deleteFuelPhoto(p)) }}>Confirm</button> <button className="row-btn" onClick={() => setConfirmDel(null)}>Cancel</button></span>
+              : <button className="row-btn row-btn-danger photo-del" onClick={() => setConfirmDel(p.id)}>Delete</button>}
           </div>
         )
       })}

@@ -98,8 +98,9 @@
 .photo-line strong { font-size: 15px; color: var(--text-strong); font-variant-numeric: tabular-nums; }
 .photo-note { font-size: 12px; color: var(--text-muted); }
 .photo-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.photo-actions input { width: 130px; min-height: 32px; }
+.photo-actions input { width: 120px; min-height: 32px; padding: 4px 8px; font-size: 14px; }
 .photo-del { flex: none; }
 @media (max-width: 760px) {
   .photo-bar .btn-secondary { flex: 1 1 140px; min-height: 44px; }
 }
+@media (max-width: 1280px) { .fin-waiting-table th:nth-child(6), .fin-waiting-table td:nth-child(6) { display: none; } }

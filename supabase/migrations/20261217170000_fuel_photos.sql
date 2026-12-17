@@ -74,13 +74,13 @@ as $$
 declare
   prev_km numeric; prev_day date; next_km numeric;
 begin
-  select r.km, r.day into prev_km, prev_day from (
-    select f.odometer_km km, f.logged_at day from public.fuel_logs f where f.vehicle_id = p_vehicle and f.logged_at <= p_day
+  select r.km, r.d into prev_km, prev_day from (
+    select f.odometer_km as km, f.logged_at as d from public.fuel_logs f where f.vehicle_id = p_vehicle and f.logged_at <= p_day
     union all
     select p.odometer_km, (p.taken_at at time zone 'Africa/Nairobi')::date from public.fuel_photos p
       where p.vehicle_id = p_vehicle and p.id <> p_photo and p.odometer_km is not null and p.status in ('matched', 'waiting_payment')
         and p.fuel_log_id is null and (p.taken_at at time zone 'Africa/Nairobi')::date <= p_day
-  ) r order by r.day desc, r.km desc limit 1;
+  ) r order by r.d desc, r.km desc limit 1;
   select min(f.odometer_km) into next_km from public.fuel_logs f where f.vehicle_id = p_vehicle and f.logged_at > p_day;
 
   if prev_km is not null and p_km < prev_km then
