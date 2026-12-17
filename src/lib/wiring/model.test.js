@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   centreOn, clampView, componentNets, decodeColour, decodeSize, fitHeight, hitTest, legendFor, linkedNets, locationsFor,
   netAt, netForToken, netInfo, searchNames, searchOtherDiagrams, searchTokens, splitPin, toDiagram, trackAt, zoomAt, placeLabel, rowAt,
+  hasRealColours, insulation, INSULATION, textOnlyMarkup, wirePieces,
 } from './model.js'
 
 // A made-up two-sheet strip (no real circuit): two wires joined by a boxed track link.
@@ -186,5 +187,45 @@ describe('Mercedes grid places', () => {
   })
   it('keeps track and page for ElsaWin sheets', () => {
     expect(placeLabel({ no: 52, tracks: { 1: 10 }, legend: [{ pg: 3, items: [] }] }, 12, 5, 0)).toBe('track 1 · page 52/3')
+  })
+})
+
+describe('real wire colours', () => {
+  // Made-up sheet: one upright wire through an in-line connector (pin label beside it at y 53.5),
+  // labelled 'sw' above and 'ge/gn' below, and an elbow continuing the top part sideways.
+  const strip = {
+    w: 100, h: 120, sheets: [{ x: 0, w: 100 }], markup: '<g><defs><path id="a" d="M0,0"/></defs><path d="M1,1"/><use href="#a"/><text x="1" y="2">T2/1</text></g>',
+    tokens: [
+      { t: 'sw', x: 12, y: 30, k: 'colour', p: 0 },
+      { t: 'ge/gn', x: 12, y: 80, k: 'colour', p: 0 },
+      { t: 'T2/1', x: 13, y: 57, k: 'pin', p: 0 },
+    ],
+    nets: [{ r: [[10, 10, 2, 90, 1], [10, 8, 40, 2, 1]], labels: ['sw', 'ge/gn'], ends: [] }],
+  }
+
+  it('splits a wire at an in-line connector so each side keeps its own label', () => {
+    const p = wirePieces(strip)
+    const upright = p.filter(x => x.k === 0).sort((a, b) => a.r[1] - b.r[1])
+    expect(upright.map(x => x.code)).toEqual(['sw', 'ge/gn'])
+    expect(upright[0].r[1] + upright[0].r[3]).toBeCloseTo(53.5)
+  })
+
+  it('runs a colour along touching pieces of the same wire', () => {
+    expect(wirePieces(strip).find(x => x.k === 1).code).toBe('sw')
+  })
+
+  it('only paints ElsaWin-style strips', () => {
+    expect(hasRealColours(strip)).toBe(true)
+    expect(hasRealColours({ ...strip, tokens: strip.tokens.map(t => ({ ...t, r: 90 })) })).toBe(false)
+    expect(wirePieces({ ...strip, sheets: undefined })).toEqual([])
+  })
+
+  it('maps codes to main colour and stripe', () => {
+    expect(insulation('ge/gn')).toEqual([INSULATION.ge, INSULATION.gn])
+    expect(insulation('sw')).toEqual([INSULATION.sw, null])
+  })
+
+  it('keeps only the labels for the layer drawn on top', () => {
+    expect(textOnlyMarkup(strip.markup)).toBe('<g><text x="1" y="2">T2/1</text></g>')
   })
 })

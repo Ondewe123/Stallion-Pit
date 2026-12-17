@@ -4,10 +4,11 @@ import { useVehicle } from '../contexts/VehicleContext'
 import { useSubView } from '../lib/useSubView'
 import {
   centreOn, clampView, decodeColour, decodeSize, fitHeight, hitTest, legendFor, linkedNets, locationsFor,
-  componentNets, partBox, placeLabel, netForToken, netInfo, netsBox, WIRE_COLOURS, searchOtherDiagrams, searchTokens, splitPin, zoomAt,
+  componentNets, hasRealColours, insulation, partBox, placeLabel, netForToken, netInfo, netsBox, textOnlyMarkup, WIRE_COLOURS, wirePieces,
+  searchOtherDiagrams, searchTokens, splitPin, zoomAt,
 } from '../lib/wiring/model'
 import { getBlob, getJson, isMissing, isSaved, saveAllOffline, wiringPath } from '../lib/wiring/store'
-import { Viewer } from '../components/WiringViewer'
+import { Viewer, WirePaint } from '../components/WiringViewer'
 import { useSize } from '../lib/wiring/useSize'
 import PageWiring from './WiringPages'
 
@@ -39,7 +40,14 @@ function WireDetails({ d, nets, onPin, onJump, onShow }) {
   )
 }
 
-function PartWires({ d, code, groups, onPick, onShow }) {
+/** Swatch background: the wire's real insulation (main colour with its stripe), or the highlight colour. */
+function swatchStyle(code, fallback) {
+  if (!code) return { background: fallback }
+  const [main, stripe] = insulation(code)
+  return { background: stripe ? `linear-gradient(90deg, ${main} 36%, ${stripe} 36% 64%, ${main} 64%)` : main }
+}
+
+function PartWires({ d, code, groups, real, onPick, onShow }) {
   return (
     <div className="wr-detail">
       <div className="wr-detail-head">Wires at {code} <span className="wr-muted">{groups.length}</span></div>
@@ -51,7 +59,7 @@ function PartWires({ d, code, groups, onPick, onShow }) {
           const pins = [...new Set(infos.flatMap(i => i.pins))]
           return (
             <li key={gi}><button type="button" className="wr-wire" onClick={() => onPick(g)}>
-              <span className="wr-swatch" style={{ background: WIRE_COLOURS[gi % WIRE_COLOURS.length] }} />
+              <span className="wr-swatch" style={real ? swatchStyle(colours[0], '#999') : { background: WIRE_COLOURS[gi % WIRE_COLOURS.length] }} />
               <span>
                 <b>{colours.length ? colours.map(c => decodeColour(c) || c).join(' → ') : 'wire'}</b>
                 <span className="wr-muted"> {[...ends, ...pins.filter(p => !ends.includes(p))].join(' · ')}</span>
@@ -61,7 +69,7 @@ function PartWires({ d, code, groups, onPick, onShow }) {
         })}
       </ol>
       <div className="wr-actions"><button type="button" className="btn-secondary" onClick={onShow}>Show all these wires</button></div>
-      <p className="wr-note">Each wire that ends at this part has its own colour. Tap one for its full details.</p>
+      <p className="wr-note">{real ? 'Swatches show each wire’s insulation colour (stripe in the middle).' : 'Each wire that ends at this part has its own colour.'} Tap one for its full details.</p>
     </div>
   )
 }
@@ -275,11 +283,56 @@ export default function Wiring() {
     setSavedHere(res.failed === 0)
   }
 
+  // ------------------------------------------------------------ real wire colours
+  const [coloursOn, setColoursOn] = useState(() => localStorage.getItem('sp-wiring-colours') !== 'off')
+  const toggleColours = () => setColoursOn(v => { localStorage.setItem('sp-wiring-colours', v ? 'off' : 'on'); return !v })
+  const canPaint = hasRealColours(d)
+  const real = canPaint && coloursOn
+  const pieces = useMemo(() => (real ? wirePieces(d) : []), [d, real])
+  const paint = useMemo(() => (pieces.length ? <WirePaint pieces={pieces} /> : null), [pieces])
+  const topText = useMemo(() => (pieces.length ? textOnlyMarkup(d.markup) : null), [d, pieces])
+
   // ------------------------------------------------------------ overlay
   const overlay = useMemo(() => {
     if (!d) return null
     const parts = []
-    const sw = Math.max(0.6, 1.4 / view.s)
+    // search hits and the selected label, drawn the same way with or without real colours
+    function selectionMarks() {
+      const parts = []
+      const sw = Math.max(0.6, 1.4 / view.s)
+      if (query) hits.slice(0, 120).forEach((h, k) => parts.push(
+        <circle key={`h${k}`} className={k === hitIdx ? 'wr-hit wr-hit-on' : 'wr-hit'} cx={h.x + Math.min(h.t.length, 6) * 1.6} cy={h.y - 2} r={k === hitIdx ? 9 : 6} strokeWidth={sw} />))
+      if (sel?.kind === 'token') {
+        const t = d.tokens[sel.i]
+        if (t?.k === 'part') parts.push(<circle key="ring" className="wr-ring" cx={t.x + Math.min(t.t.length, 6) * 3} cy={t.y - 3} r={30} strokeWidth={Math.max(1.6, 3 / view.s)} />)
+        if (t && t.r) {
+          // sideways label (Mercedes WIS): same box, turned about the label's centre
+          const w = Math.max(t.t.length, 2) * (t.big ? 6 : 3.6) + 3, h = t.big ? 11 : 8.5
+          const cx = t.x + 1.5 * Math.min(t.t.length, 6), cy = t.y - 2
+          parts.push(<rect key="sel" className="wr-sel" x={cx - w / 2} y={cy - h / 2} width={w} height={h} transform={`rotate(${-t.r} ${cx} ${cy})`} strokeWidth={sw} />)
+        } else if (t) parts.push(<rect key="sel" className="wr-sel" x={t.x - 1.5} y={t.y - (t.big ? 9 : 6.5)} width={Math.max(t.t.length, 2) * (t.big ? 6 : 3.6) + 3} height={t.big ? 11 : 8.5} strokeWidth={sw} />)
+      }
+      return parts
+    }
+    if (real) {
+      // Real colours: fade everything else and show the chosen wires in their own insulation colour.
+      if (nets.length) {
+        const lit = new Set(nets)
+        parts.push(<rect key="dim" className="wr-dim" x={0} y={0} width={d.w} height={d.h} />)
+        const own = pieces.filter(p => lit.has(p.net))
+        const painted = new Set(own.map(p => `${p.net}:${p.k}`))
+        // bits of a chosen wire with no colour label of their own show as the manual's dark line above the fade
+        // (or the plain highlight when none of the chosen wires has a colour label)
+        nets.forEach(ni => d.nets[ni]?.r.forEach((r, k) => {
+          if (painted.has(`${ni}:${k}`)) return
+          const thin = !r[4]
+          parts.push(<rect key={`n${ni}-${k}`} className={painted.size ? 'wr-lit wr-lit-ink' : 'wr-lit'} x={r[0] - (thin ? 0.5 : 0.6)} y={r[1] - (thin ? 0.5 : 0.6)}
+            width={Math.max(r[2], 0) + (thin ? 1 : 1.2)} height={Math.max(r[3], 0) + (thin ? 1 : 1.2)} />)
+        }))
+        parts.push(<WirePaint key="litpaint" pieces={own} prefix="lit" />)
+      }
+      return parts.concat(selectionMarks())
+    }
     const colourOf = new Map()
     groups.forEach((g, gi) => g.forEach(ni => { if (!colourOf.has(ni)) colourOf.set(ni, WIRE_COLOURS[gi % WIRE_COLOURS.length]) }))
     if (groups.length) parts.push(<rect key="dim" className="wr-dim" x={0} y={0} width={d.w} height={d.h} />)
@@ -289,20 +342,8 @@ export default function Wiring() {
       parts.push(<rect key={`n${ni}-${k}`} className={c ? 'wr-lit wr-lit-c' : 'wr-lit'} style={c ? { fill: c } : undefined} x={r[0] - (thin ? 0.9 : 0.6)} y={r[1] - (thin ? 0.9 : 0.6)}
         width={Math.max(r[2], 0) + (thin ? 1.8 : 1.2)} height={Math.max(r[3], 0) + (thin ? 1.8 : 1.2)} />)
     }))
-    if (query) hits.slice(0, 120).forEach((h, k) => parts.push(
-      <circle key={`h${k}`} className={k === hitIdx ? 'wr-hit wr-hit-on' : 'wr-hit'} cx={h.x + Math.min(h.t.length, 6) * 1.6} cy={h.y - 2} r={k === hitIdx ? 9 : 6} strokeWidth={sw} />))
-    if (sel?.kind === 'token') {
-      const t = d.tokens[sel.i]
-      if (t?.k === 'part') parts.push(<circle key="ring" className="wr-ring" cx={t.x + Math.min(t.t.length, 6) * 3} cy={t.y - 3} r={30} strokeWidth={Math.max(1.6, 3 / view.s)} />)
-      if (t && t.r) {
-        // sideways label (Mercedes WIS): same box, turned about the label's centre
-        const w = Math.max(t.t.length, 2) * (t.big ? 6 : 3.6) + 3, h = t.big ? 11 : 8.5
-        const cx = t.x + 1.5 * Math.min(t.t.length, 6), cy = t.y - 2
-        parts.push(<rect key="sel" className="wr-sel" x={cx - w / 2} y={cy - h / 2} width={w} height={h} transform={`rotate(${-t.r} ${cx} ${cy})`} strokeWidth={sw} />)
-      } else if (t) parts.push(<rect key="sel" className="wr-sel" x={t.x - 1.5} y={t.y - (t.big ? 9 : 6.5)} width={Math.max(t.t.length, 2) * (t.big ? 6 : 3.6) + 3} height={t.big ? 11 : 8.5} strokeWidth={sw} />)
-    }
-    return parts
-  }, [d, nets, groups, hits, hitIdx, sel, query, view.s])
+    return parts.concat(selectionMarks())
+  }, [d, nets, groups, hits, hitIdx, sel, query, view.s, real, pieces])
 
   // ------------------------------------------------------------ panel content
   const selTok = sel?.kind === 'token' && d ? d.tokens[sel.i] : null
@@ -359,7 +400,7 @@ export default function Wiring() {
     : (
       <>
         {tokenPanel}
-        {groups.length > 0 && selTok && <PartWires d={d} code={selTok.t} groups={groups} onShow={() => focusNets(nets)} onPick={g => { select({ kind: 'net' }, g); focusNets(g) }} />}
+        {groups.length > 0 && selTok && <PartWires d={d} code={selTok.t} groups={groups} real={real} onShow={() => focusNets(nets)} onPick={g => { select({ kind: 'net' }, g); focusNets(g) }} />}
         {nets.length > 0 && !groups.length && <WireDetails d={d} nets={nets} onPin={searchFor} onShow={() => focusNets(nets)} onJump={j => {
           const m = j.mate != null ? d.refs[j.mate] : null
           if (m) focus(m.x, m.y - 30)
@@ -417,9 +458,13 @@ export default function Wiring() {
           <button type="submit" className="btn-secondary" disabled={!hits.length}>Next</button>
         </form>
         <div className="wr-zoom">
-          <button type="button" className="btn-secondary" onClick={() => zoomBy(1 / 1.5)} aria-label="Zoom out">−</button>
-          <button type="button" className="btn-secondary" onClick={() => zoomBy(1.5)} aria-label="Zoom in">+</button>
+          <button type="button" className="btn-secondary wr-step" onClick={() => zoomBy(1 / 1.5)} aria-label="Zoom out">−</button>
+          <button type="button" className="btn-secondary wr-step" onClick={() => zoomBy(1.5)} aria-label="Zoom in">+</button>
           <button type="button" className="btn-secondary" onClick={fit}>Fit</button>
+          {canPaint && <button type="button" className={coloursOn ? 'btn-secondary wr-colours on' : 'btn-secondary wr-colours'} aria-pressed={coloursOn} aria-label="Wire colours" onClick={toggleColours}
+            title={coloursOn ? 'Showing real wire colours from the manual. Tap for the plain drawing.' : 'Show real wire colours from the manual'}>
+            <span className="wr-colours-dot" aria-hidden="true" /><span className="wr-wide">Colours</span>
+          </button>}
         </div>
         {meta?.pair && diffs.length > 0 && (
           <details className="wr-diff">
@@ -444,7 +489,7 @@ export default function Wiring() {
         <div className="wr-stage" ref={wrapRef}>
           {dError && <div className="form-error">Couldn’t open this diagram: {dError}</div>}
           {!d && !dError && <div className="wr-loading">Loading No. {meta?.no}…</div>}
-          {d && size.w > 0 && <Viewer d={d} view={view} setView={setView} size={size} overlay={overlay} onTap={onTap} />}
+          {d && size.w > 0 && <Viewer d={d} view={view} setView={setView} size={size} paint={paint} overlay={overlay} top={topText} onTap={onTap} />}
         </div>
         {showPanel && <aside className="wr-panel">{panel}</aside>}
       </div>

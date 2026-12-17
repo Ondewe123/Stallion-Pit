@@ -366,3 +366,93 @@ export function locationsFor(code, locs) {
   }
   return out
 }
+
+// ------------------------------------------------------------ real wire colours
+/** Screen colours for the VW insulation codes. */
+export const INSULATION = {
+  sw: '#151515', ws: '#ffffff', ro: '#e0201b', rt: '#e0201b', br: '#7a4a1e', gn: '#1f9a3a', bl: '#1f5fd6',
+  gr: '#8c8c8c', li: '#8a3fd1', vi: '#8a3fd1', ge: '#f5d000', or: '#ff8a00', rs: '#ff8fc2',
+}
+
+/** 'br/bl' -> ['#7a4a1e', '#1f5fd6'] (main colour, stripe); 'sw' -> ['#151515', null]. */
+export function insulation(code) {
+  const [a, b] = String(code || '').split('/')
+  return [INSULATION[a] || '#999999', b ? INSULATION[b] || '#999999' : null]
+}
+
+const rectDist = (px, py, r) => Math.hypot(Math.max(r[0] - px, 0, px - (r[0] + r[2])), Math.max(r[1] - py, 0, py - (r[1] + r[3])))
+const touching = (a, b, e = 0.6) => !(a[0] > b[0] + b[2] + e || b[0] > a[0] + a[2] + e || a[1] > b[1] + b[3] + e || b[1] > a[1] + a[3] + e)
+
+/** True for diagrams laid out like ElsaWin current-flow strips (upright colour labels beside upright wires). */
+export function hasRealColours(d) {
+  return !!(d?.sheets?.length && d.tokens?.some(t => t.k === 'colour') && !d.tokens.some(t => t.r))
+}
+
+const piecesCache = new WeakMap()
+
+/**
+ * Each drawn wire piece with the insulation colour printed beside it in the manual:
+ * [{ net, k (rect index in the net), r:[x,y,w,h], code }]. Upright wires are cut where they pass an in-line connector
+ * (its pin label sits just right of the wire), because the colour often changes there.
+ * Each colour label paints the nearest piece; the colour then runs along touching pieces of
+ * the same wire, but never across such a cut. Pieces no label reaches are left out (the
+ * manual's own black line shows).
+ */
+export function wirePieces(d) {
+  if (!hasRealColours(d)) return []
+  const hit = piecesCache.get(d)
+  if (hit) return hit
+  const pins = d.tokens.filter(t => t.k === 'pin')
+  const segs = []
+  let parent = 0
+  d.nets.forEach((n, net) => n.r.forEach((r, k) => {
+    parent++
+    const [x, y, w, h, thick] = r
+    const cuts = []
+    if (thick && h > w) {
+      for (const t of pins) {
+        const cy = t.y - 3.5, gap = t.x - (x + w)
+        if (gap >= -1 && gap <= 16 && cy > y + 4 && cy < y + h - 4) cuts.push(Math.round(cy * 10) / 10)
+      }
+    }
+    const ys = [y, ...[...new Set(cuts)].sort((a, b) => a - b), y + h]
+    for (let i = 0; i + 1 < ys.length; i++) segs.push({ net, k, r: [x, ys[i], w, ys[i + 1] - ys[i]], thick: !!thick, parent, code: null })
+  }))
+  const byNet = new Map()
+  segs.forEach(s => { if (!byNet.has(s.net)) byNet.set(s.net, []); byNet.get(s.net).push(s) })
+  for (const t of d.tokens) {
+    if (t.k !== 'colour' || !decodeColour(t.t)) continue
+    const cx = t.x + t.t.length * 1.6, cy = t.y - 2
+    let best = null, bd = 9
+    for (const s of segs) {
+      const dd = rectDist(cx, cy, s.r) + (s.thick ? 0 : 3)
+      if (dd < bd) { bd = dd; best = s }
+    }
+    if (best) best.code = t.t
+  }
+  // run each colour along its wire, nearest label first, stopping at connector cuts
+  const queue = segs.filter(s => s.code)
+  for (let qi = 0; qi < queue.length; qi++) {
+    const a = queue[qi]
+    for (const b of byNet.get(a.net)) {
+      if (!b.code && b.parent !== a.parent && touching(a.r, b.r)) { b.code = a.code; queue.push(b) }
+    }
+  }
+  // short stubs cut off by a pin label at a module (no label of their own) keep the colour they were cut from
+  for (let pass = 0; pass < 3; pass++) for (const b of segs) {
+    if (b.code) continue
+    const a = byNet.get(b.net).find(s => s.code && s.parent === b.parent && touching(s.r, b.r))
+    if (a) b.code = a.code
+  }
+  const out = segs.filter(s => s.thick && s.code).map(({ net, k, r, code }) => ({ net, k, r, code }))
+  piecesCache.set(d, out)
+  return out
+}
+
+/** The diagram's labels alone (no lines or symbols), to draw again above the painted wires. */
+export function textOnlyMarkup(markup) {
+  return String(markup || '')
+    .replace(/<defs\b[\s\S]*?<\/defs>/g, '')
+    .replace(/<(path|use|rect|circle|ellipse|line|polyline|polygon|image)\b[^>]*\/>/g, '')
+    .replace(/<(path|use|rect|circle|ellipse|line|polyline|polygon|image)\b[^>]*>[\s\S]*?<\/\1>/g, '')
+}
