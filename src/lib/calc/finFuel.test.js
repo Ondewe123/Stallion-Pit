@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { priceOn, splitPayments, pendingFills, foldPending, sumPending } from './finFuel'
+import { priceOn, splitPayments, pendingFills, foldPending, sumPending, photoReminder } from './finFuel'
 import { economyTotals } from './consumption'
 
 const prices = [
@@ -89,5 +89,26 @@ describe('sumPending', () => {
   it('totals money and litres', () => {
     expect(sumPending([{ total_cost_kes: 2000, volume_litres: 8.8 }, { total_cost_kes: 1000, volume_litres: 4.4 }]))
       .toEqual({ count: 2, kes: 3000, litres: expect.closeTo(13.2, 5) })
+  })
+})
+
+describe('photoReminder', () => {
+  it('is null when nothing waits', () => {
+    expect(photoReminder([], [])).toBeNull()
+    expect(photoReminder([], [{ status: 'matched', fuel_log_id: 'x' }])).toBeNull()
+  })
+  it('counts payments missing a photo with the oldest day', () => {
+    const r = photoReminder([{ paid_on: '2026-11-21' }, { paid_on: '2026-11-14' }], [])
+    expect(r.missing).toBe(2)
+    expect(r.oldest).toBe('2026-11-14')
+    expect(r.text).toBe('2 Fin payments missing a photo (oldest 2026-11-14)')
+  })
+  it('counts unlogged photos to check or waiting for a payment', () => {
+    const r = photoReminder([], [
+      { status: 'check', fuel_log_id: null },
+      { status: 'waiting_payment', fuel_log_id: null },
+      { status: 'check', fuel_log_id: 'done' },
+    ])
+    expect(r.text).toBe('1 photo to check · 1 photo waiting for a payment')
   })
 })

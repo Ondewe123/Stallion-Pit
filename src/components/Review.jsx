@@ -23,7 +23,7 @@ export function ScanReview({scans,codes}) {
   </details>
 }
 
-export default function Review({data,id,today,open}) {
+export default function Review({data,id,today,open,photoNote}) {
   const own=x=>x.vehicle_id===id
   const fuel=data.fuel.filter(own), svc=data.svc.filter(own), parts=data.parts.filter(own)
   const snags=data.snags.filter(s=>own(s)&&open.includes(s.status))
@@ -36,6 +36,7 @@ export default function Review({data,id,today,open}) {
   const zero=svc.filter(s=>!missingCost(s.total_cost_kes)&&+s.total_cost_kes===0).length
   const unpriced=data.jobs.filter(o=>own(o)&&['Open','In Progress'].includes(o.status)).flatMap(o=>o.work_order_parts||[]).filter(p=>p.status==='Planned'&&missingCost(p.unit_cost_kes)).length
   const rows=[]
+  if(photoNote) rows.push(['Fuel photos',photoNote.text,'/fuel'])
   if(unassessed.length) rows.push(['Safety',unassessed.length+' open defects unassessed · '+unassessed.filter(s=>['High','Critical'].includes(s.severity)).length+' high or critical','/snags'])
   if(inspectFuel(fuel).flags.length) rows.push(['Fuel','Review incomplete intervals before using estimates','/fuel'])
   if(!schedules.length) rows.push(['Schedule','No active intervals · review available templates','/templates'])

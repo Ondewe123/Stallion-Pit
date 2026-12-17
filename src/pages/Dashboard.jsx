@@ -14,7 +14,7 @@ import { boughtFromParts } from '../lib/calc/buyPart'
 import { kmThisMonth, avgKmPerMonth } from '../lib/calc/distance'
 import { odometerReading } from '../lib/calc/odometerReading'
 import { fuelUsedByVehicle, fuelPeriods } from '../lib/calc/fuelUsage'
-import { splitPayments, pendingFills, foldPending } from '../lib/calc/finFuel'
+import { splitPayments, pendingFills, foldPending, photoReminder } from '../lib/calc/finFuel'
 import { fetchFinFuel } from '../lib/finFuelData'
 import '../styles/dashboard.css'
 
@@ -76,7 +76,7 @@ export default function Dashboard() {
   useEffect(() => {
     let alive = true
     ;(async () => {
-      const [fuel, svc, parts, snags, maint, jobs, codes, scans, faults, fin] = await Promise.all([
+      const [fuel, svc, parts, snags, maint, jobs, codes, scans, faults, fin, photos] = await Promise.all([
         supabase.from('fuel_logs').select('vehicle_id, is_partial, logged_at, odometer_km, volume_litres, total_cost_kes, exclude_from_economy'),
         supabase.from('service_logs').select('vehicle_id, serviced_at, odometer_km, total_cost_kes, category'),
         supabase.from('parts').select('vehicle_id, part_number, oem_number, purchased_at, total_cost_kes, part_name, status, notes'),
@@ -87,6 +87,7 @@ export default function Dashboard() {
         supabase.from('dtc_scans').select('vehicle_id,id,scanned_at'),
         supabase.from('known_faults').select('vehicle_id,snag_id,title'),
         fetchFinFuel(),
+        supabase.from('fuel_photos').select('vehicle_id, status, fuel_log_id').is('fuel_log_id', null),
       ])
       if (!alive) return
       setData({
@@ -94,6 +95,7 @@ export default function Dashboard() {
         codes: codes.data || [], scans: scans.data || [], faults: faults.data || [],
         fuel: fuel.data || [],
         fin,
+        photos: photos.data || [],
         svc: svc.data || [],
         parts: parts.data || [],
         snags: snags.data || [],
@@ -157,6 +159,7 @@ export default function Dashboard() {
   const avgKmMonth = avgKmPerMonth(odoReadings)
   const check = inspectFuel(fuelDesc)
   const avPending = finPending.filter(p => p.vehicle_id === avId)
+  const photoNote = av ? photoReminder(splitPayments(data.fin.payments, av).waiting, data.photos.filter(p => p.vehicle_id === avId)) : null
   const econLogs = foldPending(check.clean, avPending).logs
   const lkm = check.flags.some(f=>fuelDesc.slice(0,10).includes(f.row)) ? null : consumption(econLogs, 10)
   const econ = economyTotals(econLogs, 10)
@@ -247,7 +250,7 @@ export default function Dashboard() {
       ) : (
         <>
           <FuelNotice rows={fuelDesc}/>
-          <Review data={data} id={avId} today={ymd(today)} open={ACTIVE_SNAG}/>
+          <Review data={data} id={avId} today={ymd(today)} open={ACTIVE_SNAG} photoNote={photoNote}/>
           <div className="dash-grid">
             <section className="dash-cluster" aria-label="Fuel and running cost">
               <Speedometer value={lkm} figures={figures} basis={`last ${Math.min(fuelDesc.length, 10)} fills`} />
